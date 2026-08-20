@@ -262,7 +262,7 @@
         return computeSelectionNaming(task?.conversations || []);
     }
 
-    const ATTACHMENT_EXPORT_VERSION = '1.5.0'; // 与 popup.js 握手的版本号，为兼容旧版本保留，勿改
+    const ATTACHMENT_EXPORT_VERSION = '1.5.0'; // 与 content script / background 握手的版本号，为兼容旧版本保留，勿改
     const EXPORT_BUTTON_LABEL = `ChatVault Exporter v${ATTACHMENT_EXPORT_VERSION}`;
     const MIME_EXTENSIONS = {
         'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp',
@@ -704,7 +704,7 @@
 
     // --- 导出流程核心逻辑 ---
     function getExportButton() {
-        // DOM id「gpt-rescue-btn」为兼容旧版本保留（与 popup/旧运行时握手）
+        // DOM id「gpt-rescue-btn」为兼容旧版本保留（与 content script/background 握手）
         let btn = document.getElementById('gpt-rescue-btn');
         if (!btn) {
             btn = document.createElement('button');
@@ -4199,7 +4199,7 @@
     }
 
 
-    // window.ChatGPTExporter / data-chatgpt-exporter-* 属性 / CHATGPT_EXPORTER_* 事件名均为兼容旧版本保留（与 content script / popup 握手）
+    // window.ChatGPTExporter / data-chatgpt-exporter-* 属性 / CHATGPT_EXPORTER_* 事件名均为兼容旧版本保留（与 content script / background 握手）
     window.ChatGPTExporter = window.ChatGPTExporter || {};
     const previousRuntimeVersion = document.documentElement.getAttribute('data-chatgpt-exporter-version');
     if (previousRuntimeVersion !== ATTACHMENT_EXPORT_VERSION) {

@@ -69,7 +69,7 @@
 ## 使用方法
 
 1. 登录 ChatGPT。
-2. 点击 ChatVault Exporter 入口（页面内按钮或扩展弹窗中的“导出”）。
+2. 点击浏览器工具栏的 ChatVault Exporter 图标：当前在 ChatGPT 页面会直接打开选择页；在其他页面会自动打开 chatgpt.com，加载完成后自动进入选择页。也可以点击 ChatGPT 页面内的 ChatVault Exporter 按钮。
 3. 等待聊天列表和项目目录加载完成。
 4. 使用搜索、时间和项目筛选缩小范围。
 5. 勾选聊天或整个项目。
