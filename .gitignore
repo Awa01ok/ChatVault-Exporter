@@ -1,1 +1,25 @@
 .tmp/
+tmp/
+fragA/
+
+# 断电/续做备份
+*.before-resume-*.js
+
+# 导出产物与数据（绝不入库）
+*.zip
+exports/
+export-output/
+selection-manifest*.json
+*_manifest.json
+chatgpt_exporter_*.json
+
+# 测试产生的聊天导出
+*.chat.json
+*.chat.md
+
+# 工作 diff / 临时对比文件
+chrome_exporter_changes.diff
+
+# 本地环境与凭证
+.env
+*.local

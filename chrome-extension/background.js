@@ -66,7 +66,7 @@ async function handleAlarm(settings) {
     const notificationId = `${ALARM_NAME}-${Date.now()}`;
     chrome.notifications.create(notificationId, {
         type: 'basic',
-        title: 'ChatGPT 导出提醒',
+        title: 'ChatVault 导出提醒',
         message: `到${normalized.frequency === 'weekly' ? '每周' : '每日'}导出时间啦，打开扩展手动导出即可。`,
         iconUrl: 'icons/icon128.png',
         priority: 1

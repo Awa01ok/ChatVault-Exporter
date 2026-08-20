@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "ChatGPT Universal Exporter",
-  "description": "Export ChatGPT conversations with visible uploads and generated files as JSON+Markdown ZIP backups.",
+  "name": "ChatVault Exporter",
+  "description": "面向 ChatGPT 项目与聊天的可选择、可恢复批量归档工具。ChatVault Exporter 是独立的第三方工具，与 OpenAI 或 Obsidian 官方无关。",
   "version": "1.5.0",
   "permissions": [
     "storage",
@@ -20,7 +20,7 @@
   },
   "options_page": "pages/options.html",
   "action": {
-    "default_title": "ChatGPT Exporter",
+    "default_title": "ChatVault Exporter",
     "default_popup": "pages/popup.html"
   },
   "icons": {

@@ -262,8 +262,8 @@
         return computeSelectionNaming(task?.conversations || []);
     }
 
-    const ATTACHMENT_EXPORT_VERSION = '1.5.0';
-    const EXPORT_BUTTON_LABEL = `Export Conversations v${ATTACHMENT_EXPORT_VERSION}`;
+    const ATTACHMENT_EXPORT_VERSION = '1.5.0'; // 与 popup.js 握手的版本号，为兼容旧版本保留，勿改
+    const EXPORT_BUTTON_LABEL = `ChatVault Exporter v${ATTACHMENT_EXPORT_VERSION}`;
     const MIME_EXTENSIONS = {
         'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp',
         'application/pdf': '.pdf', 'application/zip': '.zip', 'application/json': '.json',
@@ -686,8 +686,25 @@
         URL.revokeObjectURL(a.href);
     }
 
+    // --- 品牌配色：CSS 变量只注入一次，inline style 通过 var(--cv-*) 引用 ---
+    function ensureChatVaultStyles() {
+        if (document.getElementById('chatvault-exporter-style')) return;
+        const style = document.createElement('style');
+        style.id = 'chatvault-exporter-style';
+        style.textContent = `:root{
+--cv-primary:#6D5CE7; --cv-primary-hover:#5B4BD6; --cv-primary-active:#4C3BCF;
+--cv-primary-soft:#F4F1FF; --cv-primary-border:#DDD7FF; --cv-selected:#ECE8FF;
+--cv-text:#2F2F35; --cv-text-muted:#6B6B75;
+--cv-success:#10A37F; --cv-warning:#D97706; --cv-danger:#DC2626;
+}
+#export-dialog input[type="checkbox"]{accent-color:var(--cv-primary);}
+`;
+        (document.head || document.documentElement).appendChild(style);
+    }
+
     // --- 导出流程核心逻辑 ---
     function getExportButton() {
+        // DOM id「gpt-rescue-btn」为兼容旧版本保留（与 popup/旧运行时握手）
         let btn = document.getElementById('gpt-rescue-btn');
         if (!btn) {
             btn = document.createElement('button');
@@ -695,7 +712,7 @@
             Object.assign(btn.style, {
                 position: 'fixed', bottom: '24px', right: '24px', zIndex: '99997',
                 padding: '10px 14px', borderRadius: '8px', border: 'none', cursor: 'pointer',
-                fontWeight: 'bold', background: '#10a37f', color: '#fff', fontSize: '14px',
+                fontWeight: 'bold', background: 'var(--cv-primary)', color: '#fff', fontSize: '14px',
                 boxShadow: '0 3px 12px rgba(0,0,0,.15)', userSelect: 'none'
             });
             btn.textContent = EXPORT_BUTTON_LABEL;
@@ -704,7 +721,7 @@
         if (!btn.disabled) btn.textContent = EXPORT_BUTTON_LABEL;
         btn.onclick = showExportDialog;
         btn.dataset.exporterVersion = ATTACHMENT_EXPORT_VERSION;
-        btn.title = `ChatGPT Exporter v${ATTACHMENT_EXPORT_VERSION}`;
+        btn.title = `ChatVault Exporter v${ATTACHMENT_EXPORT_VERSION}`;
         return btn;
     }
 
@@ -771,7 +788,7 @@
                     error: err?.message || String(err),
                     pending
                 });
-                console.warn(`[ChatGPT Exporter] 跳过对话 ${entry?.id || 'unknown'}: ${err?.message || err}`);
+                console.warn(`[ChatVault Exporter] 跳过对话 ${entry?.id || 'unknown'}: ${err?.message || err}`);
             };
             const makePendingError = () => {
                 const e = new Error('429 限流，本次导出已停止；已完成部分已写入本地缓存');
@@ -945,7 +962,7 @@
                     await startExportProcess(mode, workspaceId, includeAttachments);
                 }
             } catch (err) {
-                console.error('[ChatGPT Exporter] 自动导出失败:', err);
+                console.error('[ChatVault Exporter] 自动导出失败:', err);
             }
         };
 
@@ -1156,7 +1173,7 @@
             do {
                 const pageNo = (is_archived ? stats.archivedPages : stats.activePages) + 1;
                 if (pageNo > MAX_LIST_PAGES) {
-                    console.warn(`[Exporter Picker] ${logLabel} 分页超过 ${MAX_LIST_PAGES} 页，强制停止（疑似接口异常）`);
+                    console.warn(`[ChatVault Exporter] ${logLabel} 分页超过 ${MAX_LIST_PAGES} 页，强制停止（疑似接口异常）`);
                     break;
                 }
                 const ts = performance.now();
@@ -1170,13 +1187,13 @@
                 }
                 const j = await r.json();
                 const pageCount = Array.isArray(j.items) ? j.items.length : 0;
-                console.info(`[Exporter Picker] ${logLabel} page received: page=${pageNo} count=${pageCount} offset=${offset}`);
+                console.info(`[ChatVault Exporter] ${logLabel} page received: page=${pageNo} count=${pageCount} offset=${offset}`);
                 if (pageCount > 0) {
                     const before = map.size;
                     j.items.forEach(it => addEntry(it, { is_archived }));
                     if (map.size === before) {
                         // 整页没有任何新 conversation ID：接口在重复返回同一页，停止分页
-                        console.warn(`[Exporter Picker] ${logLabel} 第 ${pageNo} 页无新增 ID，停止分页 (offset=${offset})`);
+                        console.warn(`[ChatVault Exporter] ${logLabel} 第 ${pageNo} 页无新增 ID，停止分页 (offset=${offset})`);
                         has_more = false;
                     } else {
                         has_more = pageCount === PAGE_LIMIT;
@@ -1200,12 +1217,12 @@
                 do {
                     page++;
                     if (page > MAX_LIST_PAGES) {
-                        console.warn(`[Exporter Picker] ${logLabel} 项目「${project.title}」分页超过 ${MAX_LIST_PAGES} 页，强制停止`);
+                        console.warn(`[ChatVault Exporter] ${logLabel} 项目「${project.title}」分页超过 ${MAX_LIST_PAGES} 页，强制停止`);
                         break;
                     }
                     if (prevCursor !== null && cursor === prevCursor) {
                         // next cursor 与上一轮相同：接口不再前进，停止分页
-                        console.warn(`[Exporter Picker] ${logLabel} 项目「${project.title}」cursor 未前进 (${cursor})，停止分页`);
+                        console.warn(`[ChatVault Exporter] ${logLabel} 项目「${project.title}」cursor 未前进 (${cursor})，停止分页`);
                         break;
                     }
                     prevCursor = cursor;
@@ -1220,7 +1237,7 @@
                     }
                     const j = await r.json();
                     const pageCount = Array.isArray(j.items) ? j.items.length : 0;
-                    console.info(`[Exporter Picker] ${logLabel} project page received: project=${project.title} page=${page} count=${pageCount}`);
+                    console.info(`[ChatVault Exporter] ${logLabel} project page received: project=${project.title} page=${page} count=${pageCount}`);
                     // 注意：项目对话可能已在 /conversations 主列表中（此处仅补充 projectTitle），
                     // 因此本循环不用「无新增 ID」作为终止条件，只依赖 cursor 结束/重复/上限。
                     j.items?.forEach(it => addEntry(it, { projectId: project.id, projectTitle: project.title }));
@@ -1233,7 +1250,7 @@
 
         const result = Array.from(map.values())
             .sort((a, b) => (b.update_time || 0) - (a.update_time || 0));
-        console.info(`[ChatGPT Exporter] 列表加载完成: total=${((performance.now() - t0) / 1000).toFixed(1)}s, `
+        console.info(`[ChatVault Exporter] 列表加载完成: total=${((performance.now() - t0) / 1000).toFixed(1)}s, `
             + `/conversations active=${stats.activePages}页 archived=${stats.archivedPages}页, `
             + (workspaceId ? `/gizmos/*/conversations=${stats.projectPages}页 (${stats.projectCount} 个项目, 用于 projectTitle), ` : '')
             + `网络耗时=${(stats.fetchMs / 1000).toFixed(1)}s, 人为delay=${(stats.delayMs / 1000).toFixed(1)}s, 429=${stats.status429}次, 共 ${result.length} 条`);
@@ -1271,12 +1288,12 @@
             do {
                 page++;
                 if (page > MAX_LIST_PAGES) {
-                    console.warn(`[Exporter Picker] projects 项目「${project.title}」分页超过 ${MAX_LIST_PAGES} 页，强制停止`);
+                    console.warn(`[ChatVault Exporter] projects 项目「${project.title}」分页超过 ${MAX_LIST_PAGES} 页，强制停止`);
                     break;
                 }
                 if (prevCursor !== null && cursor === prevCursor) {
                     // next cursor 与上一轮相同：接口不再前进，停止分页
-                    console.warn(`[Exporter Picker] projects 项目「${project.title}」cursor 未前进 (${cursor})，停止分页`);
+                    console.warn(`[ChatVault Exporter] projects 项目「${project.title}」cursor 未前进 (${cursor})，停止分页`);
                     break;
                 }
                 prevCursor = cursor;
@@ -1297,7 +1314,7 @@
                 }
                 const j = await r.json();
                 const pageCount = Array.isArray(j.items) ? j.items.length : 0;
-                console.info(`[Exporter Picker] projects page received: project=${project.title} page=${page} count=${pageCount}`);
+                console.info(`[ChatVault Exporter] projects page received: project=${project.title} page=${page} count=${pageCount}`);
                 const before = map.size;
                 j.items?.forEach(item => upsertConversationEntry(map, item, {
                     projectId: project.id,
@@ -1305,7 +1322,7 @@
                 }));
                 if (map.size === before && pageCount > 0) {
                     // 整页无新增 conversation ID：接口在重复返回同一页，停止分页
-                    console.warn(`[Exporter Picker] projects 项目「${project.title}」第 ${page} 页无新增 ID，停止分页`);
+                    console.warn(`[ChatVault Exporter] projects 项目「${project.title}」第 ${page} 页无新增 ID，停止分页`);
                     break;
                 }
                 cursor = j.cursor;
@@ -1321,7 +1338,7 @@
 
         const result = Array.from(map.values())
             .sort((a, b) => (b.update_time || 0) - (a.update_time || 0));
-        console.info(`[ChatGPT Exporter] 项目空间列表加载完成: total=${((performance.now() - t0) / 1000).toFixed(1)}s, `
+        console.info(`[ChatVault Exporter] 项目空间列表加载完成: total=${((performance.now() - t0) / 1000).toFixed(1)}s, `
             + `/gizmos/*/conversations=${projectPages}页 (${projects.length} 个项目), 人为delay=${(delayMs / 1000).toFixed(1)}s, 共 ${result.length} 条`);
         return result;
     }
@@ -1359,8 +1376,8 @@
     }
 
     // --- Conversation Detail 本地缓存 (IndexedDB) ---
-    const CONV_CACHE_DB_NAME = 'chatgpt-exporter-cache';
-    const CONV_CACHE_STORE = 'conversations';
+    const CONV_CACHE_DB_NAME = 'chatgpt-exporter-cache'; // 为兼容旧版本保留
+    const CONV_CACHE_STORE = 'conversations'; // 为兼容旧版本保留
     let convCacheDBPromise = null;
 
     function openConvCacheDB() {
@@ -1389,7 +1406,7 @@
                 req.onerror = () => reject(req.error);
             });
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 读取对话缓存失败:', e);
+            console.warn('[ChatVault Exporter] 读取对话缓存失败:', e);
             return null;
         }
     }
@@ -1412,7 +1429,7 @@
                 tx.onerror = () => reject(tx.error);
             });
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 写入对话缓存失败:', e);
+            console.warn('[ChatVault Exporter] 写入对话缓存失败:', e);
         }
     }
 
@@ -1426,13 +1443,13 @@
     }
 
     // --- 分批导出任务状态 (localStorage 持久化，刷新/重启浏览器不丢失) ---
-    const EXPORT_TASK_KEY = 'chatgpt_exporter_task';
+    const EXPORT_TASK_KEY = 'chatgpt_exporter_task'; // 为兼容旧版本保留
 
     function saveExportTask(task) {
         try {
             localStorage.setItem(EXPORT_TASK_KEY, JSON.stringify(task));
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 保存导出任务状态失败:', e);
+            console.warn('[ChatVault Exporter] 保存导出任务状态失败:', e);
         }
     }
 
@@ -1466,7 +1483,7 @@
 
     // --- 导出成功记录（localStorage 只存元数据 + 清单，最多 100 条，超出淘汰最旧） ---
     // 只记录「真正成功」的任务：见 maybeRecordExportHistory 的判断条件
-    const EXPORT_HISTORY_KEY = 'chatgpt_exporter_success_history_v1';
+    const EXPORT_HISTORY_KEY = 'chatgpt_exporter_success_history_v1'; // 为兼容旧版本保留
     const EXPORT_HISTORY_MAX = 100;
 
     function loadExportHistory() {
@@ -1484,7 +1501,7 @@
         try {
             localStorage.setItem(EXPORT_HISTORY_KEY, JSON.stringify(list.slice(0, EXPORT_HISTORY_MAX)));
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 保存导出记录失败:', e);
+            console.warn('[ChatVault Exporter] 保存导出记录失败:', e);
         }
     }
 
@@ -1550,7 +1567,7 @@
             saveExportHistory(history);
             return true;
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 写入导出记录失败:', e);
+            console.warn('[ChatVault Exporter] 写入导出记录失败:', e);
             return false;
         }
     }
@@ -1558,7 +1575,7 @@
     // --- 分批 ZIP 合并实验功能（默认关闭；独立开关 + 独立 IndexedDB，不侵入分批导出核心） ---
     // 每个批次成功生成 ZIP 后暂存 Blob；全部完成后合并为一个总 ZIP。
     // 合并失败绝不影响分批导出结果：分批 ZIP 全部保留，任务仍显示分批导出成功。
-    const MERGE_ZIP_SETTING_KEY = 'chatgpt_exporter_merge_zip_v1';
+    const MERGE_ZIP_SETTING_KEY = 'chatgpt_exporter_merge_zip_v1'; // 为兼容旧版本保留
     const isMergeZipEnabled = () => {
         try { return localStorage.getItem(MERGE_ZIP_SETTING_KEY) === '1'; } catch (_) { return false; }
     };
@@ -1567,9 +1584,9 @@
     };
 
     // 独立 DB（不动 chatgpt-exporter-cache 的版本与 conversations store，旧数据零影响）
-    const MERGE_DB_NAME = 'chatgpt-exporter-merge';
+    const MERGE_DB_NAME = 'chatgpt-exporter-merge'; // 为兼容旧版本保留
     const MERGE_DB_VERSION = 1;
-    const MERGE_STORE = 'batchZips'; // key = `${selection_id}#${part}`
+    const MERGE_STORE = 'batchZips'; // key = `${selection_id}#${part}`；store 名为兼容旧版本保留
     let mergeDBPromise = null;
 
     function openMergeDB() {
@@ -1609,7 +1626,7 @@
             });
         } catch (e) {
             // 暂存失败只影响合并能力，不影响分批导出本身
-            console.warn('[ChatGPT Exporter] 保存批次 ZIP 暂存失败（不影响分批导出）:', e);
+            console.warn('[ChatVault Exporter] 保存批次 ZIP 暂存失败（不影响分批导出）:', e);
         }
     }
 
@@ -1624,7 +1641,7 @@
             });
             return all.filter(r => r.selection_id === selectionId).sort((a, b) => a.part - b.part);
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 读取批次 ZIP 暂存失败:', e);
+            console.warn('[ChatVault Exporter] 读取批次 ZIP 暂存失败:', e);
             return [];
         }
     }
@@ -1641,7 +1658,7 @@
                 tx.onerror = () => reject(tx.error);
             });
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 清理批次 ZIP 暂存失败:', e);
+            console.warn('[ChatVault Exporter] 清理批次 ZIP 暂存失败:', e);
         }
     }
 
@@ -1741,7 +1758,7 @@
             }
         } catch (e) {
             // 内容过大 / 内存不足 / 浏览器中止 / JSZip 报错：分批 ZIP 全部保留，任务仍是分批导出成功
-            console.warn('[ChatGPT Exporter] 合并分批 ZIP 失败（分批文件不受影响）:', e);
+            console.warn('[ChatVault Exporter] 合并分批 ZIP 失败（分批文件不受影响）:', e);
             const cur = loadExportTask();
             if (cur && cur.selection_id === selectionId) {
                 cur.mergeStatus = 'failed';
@@ -1758,7 +1775,7 @@
     // --- Conversation metadata 列表缓存 (localStorage，按 mode+workspace 区分) ---
 
     // 打开选择导出窗口时立即用缓存显示；只有点「刷新列表」才重新走网络分页
-    const CONVLIST_CACHE_PREFIX = 'chatgpt_exporter_convlist_';
+    const CONVLIST_CACHE_PREFIX = 'chatgpt_exporter_convlist_'; // 为兼容旧版本保留
     // 列表缓存 schema：v4 = workspace/location 双维度模型 + 项目索引原子性（catalogComplete / indexed）。旧版本缓存一律作废。
     const CONVLIST_SCHEMA_VERSION = 4;
     const convListCacheKey = (mode, workspaceId) => `${CONVLIST_CACHE_PREFIX}${mode || 'personal'}_${workspaceId || 'default'}`;
@@ -1807,7 +1824,7 @@
                 }))
             }));
         } catch (e) {
-            console.warn('[ChatGPT Exporter] 保存列表缓存失败:', e);
+            console.warn('[ChatVault Exporter] 保存列表缓存失败:', e);
         }
     }
 
@@ -2007,7 +2024,7 @@
                         if (err?.status === 429 || !err?.status) {
                             // 429 或网络暂时断开：不算 failed。停止本次循环，当前 Part 进度保留，不生成 ZIP
                             stoppedReason = err?.status === 429 ? 'rate_limit_429' : 'network_error';
-                            console.warn(`[ChatGPT Exporter] Part ${task.nextPart} 在 conv ${entry.id} 处暂停 (${stoppedReason})，当前 Part 已累计 ${task.partBuffer.length}/${task.batchSize}`);
+                            console.warn(`[ChatVault Exporter] Part ${task.nextPart} 在 conv ${entry.id} 处暂停 (${stoppedReason})，当前 Part 已累计 ${task.partBuffer.length}/${task.batchSize}`);
                             break;
                         }
                         // 明确的永久问题（404 / 权限 / 其他非 429）：记 failed，继续下一条
@@ -2076,7 +2093,7 @@
                         cur.status = 'paused';
                         saveExportTask(cur);
                     }
-                    console.warn(`[ChatGPT Exporter] ${r.stoppedReason}，已暂停。当前 Part 进度已保留，可稍后点「继续导出」恢复。`);
+                    console.warn(`[ChatVault Exporter] ${r.stoppedReason}，已暂停。当前 Part 进度已保留，可稍后点「继续导出」恢复。`);
                     notifyState();
                     break;
                 }
@@ -2139,7 +2156,7 @@
         Object.assign(dialog.style, {
             background: '#fff', padding: '24px', borderRadius: '12px',
             boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '520px',
-            fontFamily: 'sans-serif', color: '#333', boxSizing: 'border-box'
+            fontFamily: 'sans-serif', color: 'var(--cv-text)', boxSizing: 'border-box'
         });
 
         const closeDialog = () => {
@@ -2180,32 +2197,32 @@
             const isComplete = current.status === 'complete';
             const zipCount = Math.max(0, current.nextPart - 1); // nextPart 在每次 flush 后 +1
             const statusLabel = statusLabels[current.status] || current.status;
-            const statusColor = isComplete ? '#10a37f'
-                : current.status === 'running' ? '#1d4ed8' : '#333';
+            const statusColor = isComplete ? 'var(--cv-success)'
+                : current.status === 'running' ? 'var(--cv-warning)' : 'var(--cv-text)';
             dialog.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <h2 style="margin: 0; font-size: 18px;">分批导出任务</h2>
-                    <button id="task-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: #666; padding: 4px 8px;">✕</button>
+                    <h2 style="margin: 0; font-size: 18px;">ChatVault Exporter · 分批导出任务</h2>
+                    <button id="task-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: var(--cv-text-muted); padding: 4px 8px;">✕</button>
                 </div>
-                <div style="margin-bottom: 10px; color: #666; font-size: 12px;">选择记录 ID：<code>${current.selection_id}</code></div>
+                <div style="margin-bottom: 10px; color: var(--cv-text-muted); font-size: 12px;">选择记录 ID：<code>${current.selection_id}</code></div>
                 <div id="task-counts" style="margin-bottom: 6px; font-size: 14px; line-height: 1.8;">
                     ${isComplete ? `
-                        <div style="font-size: 16px; font-weight: bold; color: #10a37f; margin-bottom: 4px;">导出完成</div>
+                        <div style="font-size: 16px; font-weight: bold; color: var(--cv-success); margin-bottom: 4px;">导出完成</div>
                         已选择：<strong>${prog.selected}</strong><br>
-                        已完成：<strong style="color:#10a37f;">${prog.exported}</strong><br>
-                        待处理：<strong style="color:#b45309;">${prog.pending.length}</strong><br>
-                        失败：<strong style="color:${prog.failed.length ? '#dc2626' : '#333'};">${prog.failed.length}</strong><br>
+                        已完成：<strong style="color:var(--cv-success);">${prog.exported}</strong><br>
+                        待处理：<strong style="color:var(--cv-warning);">${prog.pending.length}</strong><br>
+                        失败：<strong style="color:${prog.failed.length ? 'var(--cv-danger)' : 'var(--cv-text)'};">${prog.failed.length}</strong><br>
                         已生成：<strong>${zipCount} 个 ZIP</strong>
                         ${Array.isArray(current.completedParts) && current.completedParts.length > 0
-                            ? `<div style="margin-top: 6px; font-size: 13px; line-height: 1.6; color: #333;">`
+                            ? `<div style="margin-top: 6px; font-size: 13px; line-height: 1.6; color: var(--cv-text);">`
                                 + current.completedParts.map(p => `批次 ${p.part} · ${p.count} 条`).join('<br>')
                                 + `</div>`
                             : ''}
                     ` : `
                         已选择：<strong>${prog.selected}</strong><br>
-                        已完成：<strong style="color:#10a37f;">${prog.exported}</strong><br>
-                        待处理：<strong style="color:#b45309;">${prog.pending.length}</strong><br>
-                        失败：<strong style="color:${prog.failed.length ? '#dc2626' : '#333'};">${prog.failed.length}</strong><br>
+                        已完成：<strong style="color:var(--cv-success);">${prog.exported}</strong><br>
+                        待处理：<strong style="color:var(--cv-warning);">${prog.pending.length}</strong><br>
+                        失败：<strong style="color:${prog.failed.length ? 'var(--cv-danger)' : 'var(--cv-text)'};">${prog.failed.length}</strong><br>
                         当前 ZIP：批次 <strong>${current.nextPart}</strong>　已收集：<strong>${partBuffered}/${currentPartTarget}</strong>（凑满才生成 ZIP）
                     `}
                 </div>
@@ -2220,17 +2237,18 @@
                             style="width: 72px; padding: 6px; border-radius: 6px; border: 1px solid #ccc;">
                     </div>
                 `}
-                <div id="task-status-line" style="margin-bottom: 10px; font-size: 12px; color: #666; min-height: 16px;"></div>
-                <div id="task-verify-result" style="margin-bottom: 10px; font-size: 12px; color: #333;"></div>
+                <div id="task-status-line" style="margin-bottom: 10px; font-size: 12px; color: var(--cv-text-muted); min-height: 16px;"></div>
+                <div id="task-verify-result" style="margin-bottom: 10px; font-size: 12px; color: var(--cv-text);"></div>
                 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
                     ${isComplete
                         ? `<span id="task-toggle-badge" style="display: inline-block; padding: 8px 12px; border-radius: 6px; background: #ecfdf5; color: #047857; font-weight: bold; border: 1px solid #a7f3d0; cursor: default; user-select: none;">✅ 已完成</span>`
-                        : `<button id="task-toggle-btn" style="padding: 8px 12px; border: none; border-radius: 6px; background: #10a37f; color: #fff; cursor: pointer; font-weight: bold;"></button>`}
+                        : `<button id="task-toggle-btn" style="padding: 8px 12px; border: none; border-radius: 6px; background: var(--cv-primary); color: #fff; cursor: pointer; font-weight: bold;"></button>`}
                     <button id="task-verify-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">验证导出结果</button>
                     <button id="task-manifest-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">下载选择清单</button>
-                    <button id="task-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: #dc2626; cursor: pointer;">清除当前导出任务</button>
+                    <button id="task-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: var(--cv-danger); cursor: pointer;">清除当前导出任务</button>
                     <button id="task-close-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">返回聊天选择</button>
                 </div>
+                <div style="margin-top: 12px; text-align: center; font-size: 11px; color: var(--cv-text-muted);">ChatVault Exporter 是独立的第三方工具，与 OpenAI 或 Obsidian 官方无关。</div>
             `;
 
             const verifyResult = dialog.querySelector('#task-verify-result');
@@ -2282,13 +2300,13 @@
                 };
                 if (ms !== 'not_requested') {
                     const line = document.createElement('div');
-                    line.style.cssText = `margin-bottom:6px;color:${ms === 'failed' ? '#dc2626' : ms === 'completed' ? '#10a37f' : '#1d4ed8'};`;
+                    line.style.cssText = `margin-bottom:6px;color:${ms === 'failed' ? 'var(--cv-danger)' : ms === 'completed' ? 'var(--cv-success)' : 'var(--cv-warning)'};`;
                     line.textContent = `合并状态：${mergeLabels[ms] || ms}`;
                     mergeEl.appendChild(line);
                     if (ms === 'failed') {
                         if (current.mergeError) {
                             const err = document.createElement('div');
-                            err.style.cssText = 'margin-bottom:6px;font-size:12px;color:#666;';
+                            err.style.cssText = 'margin-bottom:6px;font-size:12px;color:var(--cv-text-muted);';
                             err.textContent = `原因：${current.mergeError}`;
                             mergeEl.appendChild(err);
                         }
@@ -2304,7 +2322,7 @@
                 }
                 // 独立开关（localStorage 持久化，默认关闭）
                 const toggleLabel = document.createElement('label');
-                toggleLabel.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;color:#666;cursor:pointer;';
+                toggleLabel.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;color:var(--cv-text-muted);cursor:pointer;';
                 const toggleBox = document.createElement('input');
                 toggleBox.type = 'checkbox';
                 toggleBox.checked = isMergeZipEnabled();
@@ -2315,7 +2333,7 @@
                 // 旧任务没有暂存分批文件：明确提示无法合并；有暂存则允许手动触发合并
                 if (isMergeZipEnabled() && isComplete && ms === 'not_requested') {
                     const hint = document.createElement('div');
-                    hint.style.cssText = 'margin-top:4px;font-size:12px;color:#666;';
+                    hint.style.cssText = 'margin-top:4px;font-size:12px;color:var(--cv-text-muted);';
                     hint.textContent = '正在检查分批文件暂存…';
                     mergeEl.appendChild(hint);
                     loadMergeBatchRecords(current.selection_id).then(recs => {
@@ -2349,11 +2367,11 @@
                 const verdict = document.createElement('div');
                 if (v.complete) {
                     verdict.textContent = '✅ 导出完成，全部聊天均已导出且无重复';
-                    verdict.style.color = '#10a37f';
+                    verdict.style.color = 'var(--cv-success)';
                     verdict.style.fontWeight = 'bold';
                 } else {
                     verdict.textContent = `未完成：${v.missing.length} 条仍在待处理。点「继续导出」即可，无需重新选择。`;
-                    verdict.style.color = '#b45309';
+                    verdict.style.color = 'var(--cv-warning)';
                 }
                 verifyResult.appendChild(verdict);
                 if (v.missing.length > 0) {
@@ -2365,7 +2383,7 @@
                     v.missing.forEach(c => {
                         const row = document.createElement('div');
                         row.style.fontSize = '11px';
-                        row.style.color = '#666';
+                        row.style.color = 'var(--cv-text-muted)';
                         row.textContent = `${c.id} ｜ ${c.title || '未命名聊天'}${c.projectTitle ? ` ｜ 项目: ${c.projectTitle}` : ''}`;
                         list.appendChild(row);
                     });
@@ -2420,7 +2438,7 @@
             background: '#fff', padding: '24px', borderRadius: '12px',
             boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '640px', maxWidth: '92vw',
             maxHeight: '86vh', display: 'flex', flexDirection: 'column',
-            fontFamily: 'sans-serif', color: '#333', boxSizing: 'border-box'
+            fontFamily: 'sans-serif', color: 'var(--cv-text)', boxSizing: 'border-box'
         });
 
         const closeDialog = () => {
@@ -2436,13 +2454,13 @@
             const history = loadExportHistory();
             dialog.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <h2 style="margin: 0; font-size: 18px;">导出记录（${history.length} 条）</h2>
-                    <button id="history-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: #666; padding: 4px 8px;">✕</button>
+                    <h2 style="margin: 0; font-size: 18px;">ChatVault Exporter · 导出记录（${history.length} 条）</h2>
+                    <button id="history-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: var(--cv-text-muted); padding: 4px 8px;">✕</button>
                 </div>
-                <div style="margin-bottom: 10px; color: #666; font-size: 12px;">只记录全部聊天都成功导出的任务；最多保留 ${EXPORT_HISTORY_MAX} 条。</div>
+                <div style="margin-bottom: 10px; color: var(--cv-text-muted); font-size: 12px;">只记录全部聊天都成功导出的任务；最多保留 ${EXPORT_HISTORY_MAX} 条。</div>
                 <div id="history-list" style="flex: 1; min-height: 0; overflow-y: auto; margin-bottom: 12px;"></div>
                 <div style="display: flex; justify-content: space-between; gap: 8px;">
-                    <button id="history-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: #dc2626; cursor: pointer;">清空全部记录</button>
+                    <button id="history-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: var(--cv-danger); cursor: pointer;">清空全部记录</button>
                     <button id="history-back-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">返回聊天选择</button>
                 </div>
             `;
@@ -2452,7 +2470,7 @@
             const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             if (history.length === 0) {
                 const empty = document.createElement('div');
-                empty.style.cssText = 'color:#999;padding:12px 4px;font-size:13px;';
+                empty.style.cssText = 'color:var(--cv-text-muted);padding:12px 4px;font-size:13px;';
                 empty.textContent = '暂无导出记录。取消、失败或部分成功的任务不会记录。';
                 listEl.appendChild(empty);
             }
@@ -2464,11 +2482,11 @@
                     : '无批次信息';
                 const info = document.createElement('div');
                 info.innerHTML = `
-                    <div style="font-weight:bold;">${esc(rec.export_type || '聊天')}${rec.project_title ? `：${esc(rec.project_title)}` : ''}　<span style="color:#10a37f;">成功 ${rec.success_count}/${rec.selected_count} 条</span></div>
-                    <div style="color:#666;font-size:12px;">选择记录 ID：<code>${esc(rec.selection_id)}</code></div>
-                    <div style="color:#666;font-size:12px;">开始：${new Date(rec.started_at).toLocaleString()}　完成：${new Date(rec.completed_at).toLocaleString()}</div>
-                    <div style="color:#666;font-size:12px;">ZIP：${rec.zip_count} 个（${esc(partsText)}）${rec.merged_zip ? '　已生成合并 ZIP' : ''}${rec.include_attachments ? '　含附件' : ''}</div>
-                    <div style="color:#666;font-size:12px;">文件名：${esc(rec.final_filename || '未知')}</div>
+                    <div style="font-weight:bold;">${esc(rec.export_type || '聊天')}${rec.project_title ? `：${esc(rec.project_title)}` : ''}　<span style="color:var(--cv-success);">成功 ${rec.success_count}/${rec.selected_count} 条</span></div>
+                    <div style="color:var(--cv-text-muted);font-size:12px;">选择记录 ID：<code>${esc(rec.selection_id)}</code></div>
+                    <div style="color:var(--cv-text-muted);font-size:12px;">开始：${new Date(rec.started_at).toLocaleString()}　完成：${new Date(rec.completed_at).toLocaleString()}</div>
+                    <div style="color:var(--cv-text-muted);font-size:12px;">ZIP：${rec.zip_count} 个（${esc(partsText)}）${rec.merged_zip ? '　已生成合并 ZIP' : ''}${rec.include_attachments ? '　含附件' : ''}</div>
+                    <div style="color:var(--cv-text-muted);font-size:12px;">文件名：${esc(rec.final_filename || '未知')}</div>
                 `;
                 const actions = document.createElement('div');
                 actions.style.cssText = 'display:flex;gap:8px;margin-top:6px;';
@@ -2482,7 +2500,7 @@
                 };
                 const delBtn = document.createElement('button');
                 delBtn.textContent = '删除';
-                delBtn.style.cssText = 'padding:4px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;cursor:pointer;font-size:12px;';
+                delBtn.style.cssText = 'padding:4px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:var(--cv-danger);cursor:pointer;font-size:12px;';
                 delBtn.onclick = () => {
                     if (!confirm('确定删除这条导出记录？仅删除记录，不影响已下载的文件。')) return;
                     saveExportHistory(loadExportHistory().filter(r => r.selection_id !== rec.selection_id));
@@ -2541,7 +2559,7 @@
                     // 429：立即停止本次请求循环；当前及后续条目保持 pending，可稍后手动重试
                     pending.push(entry, ...missing.slice(i + 1));
                     progressCb && progressCb({ type: 'paused', index: i, total: missing.length, cachedCount });
-                    console.warn(`[ChatGPT Exporter] 队列遇到 429，停止本次导出；剩余 ${missing.length - i} 条保持 pending`);
+                    console.warn(`[ChatVault Exporter] 队列遇到 429，停止本次导出；剩余 ${missing.length - i} 条保持 pending`);
                     break;
                 }
                 failed.push({ entry, err });
@@ -3002,12 +3020,12 @@
             const src = SOURCES[key];
             if (!src) return false;
             emitStatus(key, 'loading', { label: src.label });
-            console.info(`[Exporter Picker] ${src.logTag} start: source=${src.label}`);
+            console.info(`[ChatVault Exporter] ${src.logTag} start: source=${src.label}`);
             const ts = performance.now();
             try {
                 await src.run(opts);
                 const elapsed = Math.round(performance.now() - ts);
-                console.info(`[Exporter Picker] ${src.logTag} complete: source=${src.label} mergedTotal=${map.size} elapsed=${elapsed}ms`);
+                console.info(`[ChatVault Exporter] ${src.logTag} complete: source=${src.label} mergedTotal=${map.size} elapsed=${elapsed}ms`);
                 emitStatus(key, 'done', { label: src.label });
                 emitPartial();
                 return true;
@@ -3018,20 +3036,20 @@
                     return false;
                 }
                 const msg = err?.message || String(err);
-                console.warn(`[Exporter Picker] ${src.logTag} failed: source=${src.label} status=${err?.status ?? 'n/a'} timeout=${Boolean(err?.isTimeout)} error=${msg}`);
+                console.warn(`[ChatVault Exporter] ${src.logTag} failed: source=${src.label} status=${err?.status ?? 'n/a'} timeout=${Boolean(err?.isTimeout)} error=${msg}`);
                 emitStatus(key, 'error', { label: src.label, error: msg });
                 return false;
             }
         };
 
         const loadAll = async () => {
-            console.info('[Exporter Picker] load start');
+            console.info('[ChatVault Exporter] load start');
             await loadSource('personal'); // 个人成功后 onPartial 已触发，可立即 render
             await loadSource('projects');
             for (const team of teams) {
                 await loadSource(`team:${team.id}`);
             }
-            console.info(`[Exporter Picker] merge complete: count=${map.size} elapsed=${Math.round(performance.now() - t0)}ms`);
+            console.info(`[ChatVault Exporter] merge complete: count=${map.size} elapsed=${Math.round(performance.now() - t0)}ms`);
             // 分类核验：location（chat/project）互斥且合计等于总数；workspace 是独立维度，不参与相加
             const list = sortedList();
             let chatCount = 0;
@@ -3087,7 +3105,7 @@
         const existing = document.getElementById('export-dialog-overlay');
         if (existing) existing.remove();
 
-        const PICKER_DRAFT_KEY = 'chatgpt_exporter_picker_draft';
+        const PICKER_DRAFT_KEY = 'chatgpt_exporter_picker_draft'; // 为兼容旧版本保留
 
         const overlay = document.createElement('div');
         overlay.id = 'export-dialog-overlay';
@@ -3104,7 +3122,7 @@
             boxShadow: '0 5px 15px rgba(0,0,0,.3)',
             width: 'min(1120px, 92vw)', maxWidth: '92vw', height: '90vh',
             display: 'flex', flexDirection: 'column',
-            fontFamily: 'sans-serif', color: '#333', boxSizing: 'border-box'
+            fontFamily: 'sans-serif', color: 'var(--cv-text)', boxSizing: 'border-box'
         });
 
         const state = {
@@ -3244,10 +3262,10 @@
             });
             box.innerHTML = `
                 <div style="font-size: 15px; font-weight: bold; margin-bottom: 6px;">退出聊天选择？</div>
-                <div style="font-size: 13px; color: #666; margin-bottom: 14px;">已选择的聊天将保留，下次打开可继续。</div>
+                <div style="font-size: 13px; color: var(--cv-text-muted); margin-bottom: 14px;">已选择的聊天将保留，下次打开可继续。</div>
                 <div style="display: flex; justify-content: flex-end; gap: 8px;">
                     <button id="cgx-confirm-stay" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">继续选择</button>
-                    <button id="cgx-confirm-leave" style="padding: 8px 12px; border: none; border-radius: 6px; background: #10a37f; color: #fff; cursor: pointer;">退出</button>
+                    <button id="cgx-confirm-leave" style="padding: 8px 12px; border: none; border-radius: 6px; background: var(--cv-primary); color: #fff; cursor: pointer;">退出</button>
                 </div>
             `;
             overlay.appendChild(box);
@@ -3265,7 +3283,7 @@
             span.textContent = text;
             const undo = document.createElement('button');
             undo.textContent = '撤销';
-            undo.style.cssText = 'border:none;background:none;color:#1d4ed8;cursor:pointer;font-size:12px;padding:0 0 0 8px;text-decoration:underline;';
+            undo.style.cssText = 'border:none;background:none;color:var(--cv-primary);cursor:pointer;font-size:12px;padding:0 0 0 8px;text-decoration:underline;';
             undo.onclick = () => {
                 const op = state.lastBulkOp;
                 if (!op) return;
@@ -3554,7 +3572,7 @@
                     title.style.fontWeight = 'bold';
                     title.textContent = `${s.label}加载失败`;
                     const detail = document.createElement('div');
-                    detail.style.cssText = 'font-size:12px;color:#666;margin:4px 0 8px 0;';
+                    detail.style.cssText = 'font-size:12px;color:var(--cv-text-muted);margin:4px 0 8px 0;';
                     detail.textContent = `错误：${s.error || '未知错误'}`;
                     const retry = document.createElement('button');
                     retry.type = 'button';
@@ -3568,14 +3586,14 @@
                 });
                 if (anyLoading) {
                     const loadingDiv = document.createElement('div');
-                    loadingDiv.style.cssText = 'color:#999;padding:8px 4px;';
+                    loadingDiv.style.cssText = 'color:var(--cv-text-muted);padding:8px 4px;';
                     loadingDiv.textContent = '其他来源仍在加载…';
                     listEl.appendChild(loadingDiv);
                 }
                 if (failed.length === 0 && !anyLoading) {
                     const empty = document.createElement('div');
                     empty.textContent = '没有匹配的聊天。';
-                    empty.style.color = '#999';
+                    empty.style.color = 'var(--cv-text-muted)';
                     empty.style.padding = '8px 4px';
                     listEl.appendChild(empty);
                 }
@@ -3738,7 +3756,7 @@
                 applyFilters();
                 renderTree();
                 renderList();
-                console.info('[Exporter Picker] render complete (resumed project indexing)');
+                console.info('[ChatVault Exporter] render complete (resumed project indexing)');
             });
         };
 
@@ -3767,13 +3785,13 @@
                     applyFilters();
                     renderTree();
                     renderList();
-                    console.info('[Exporter Picker] render complete');
+                    console.info('[ChatVault Exporter] render complete');
                 })
                 .catch(err => {
                     // loadAll 不会 reject（来源级已 catch），此处兜底保证 loading 一定结束
                     if (!live()) return;
                     state.loading = false;
-                    console.warn('[Exporter Picker] load aborted unexpectedly:', err?.message || err);
+                    console.warn('[ChatVault Exporter] load aborted unexpectedly:', err?.message || err);
                     renderTree();
                     renderList();
                 });
@@ -3782,9 +3800,10 @@
         const renderBase = () => {
             dialog.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <h2 style="margin: 0; font-size: 18px;">选择要导出的聊天</h2>
-                    <button id="picker-close-x" title="关闭" style="border: none; background: none; font-size: 18px; cursor: pointer; color: #666; padding: 4px 8px;">✕</button>
+                    <h2 style="margin: 0; font-size: 18px;">ChatVault Exporter · 选择要导出的聊天</h2>
+                    <button id="picker-close-x" title="关闭" style="border: none; background: none; font-size: 18px; cursor: pointer; color: var(--cv-text-muted); padding: 4px 8px;">✕</button>
                 </div>
+                <div style="margin-bottom: 8px; font-size: 12px; color: var(--cv-text-muted);">面向 ChatGPT 项目与聊天的可选择、可恢复批量归档工具</div>
                 <div style="display: flex; gap: 8px; margin-bottom: 8px; align-items: center;">
                     <input id="conv-search" type="text" placeholder="搜索聊天标题"
                         style="flex: 1; min-width: 0; padding: 8px; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box;">
@@ -3800,21 +3819,21 @@
                         <option value="asc">最早优先</option>
                     </select>
                     <button id="clear-filters-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">清除筛选</button>
-                    <button id="resume-export-btn" style="display: none; padding: 4px 10px; border: 1px solid #f59e0b; border-radius: 6px; background: #fffbeb; color: #92400e; cursor: pointer; font-weight: bold; font-size: 12px;">当前导出任务</button>
+                    <button id="resume-export-btn" style="display: none; padding: 4px 10px; border: 1px solid #f59e0b; border-radius: 6px; background: #fffbeb; color: var(--cv-warning); cursor: pointer; font-weight: bold; font-size: 12px;">当前导出任务</button>
                     <button id="history-btn" style="padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px;">📚 导出记录</button>
                     <button id="refresh-list-btn" style="padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px;">🔄 刷新列表</button>
                 </div>
                 <div id="custom-date-row" style="display: none; margin-bottom: 8px; align-items: center; gap: 8px;">
                     <input id="filter-start-date" type="date" style="padding: 8px; border-radius: 6px; border: 1px solid #ccc;">
-                    <span style="color: #666; font-size: 12px;">至</span>
+                    <span style="color: var(--cv-text-muted); font-size: 12px;">至</span>
                     <input id="filter-end-date" type="date" style="padding: 8px; border-radius: 6px; border: 1px solid #ccc;">
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                    <div id="conv-status" style="font-size: 12px; color: #666;">正在加载列表...</div>
+                    <div id="conv-status" style="font-size: 12px; color: var(--cv-text-muted);">正在加载列表...</div>
                     <div style="display: flex; gap: 12px; align-items: center;">
-                        <button id="failed-sources-btn" style="display: none; border: none; background: none; color: #dc2626; cursor: pointer; font-size: 12px; padding: 0;"></button>
-                        <button id="select-filtered-btn" style="border: none; background: none; color: #1d4ed8; cursor: pointer; font-size: 12px; padding: 0;">选择当前结果</button>
-                        <button id="unselect-filtered-btn" style="border: none; background: none; color: #1d4ed8; cursor: pointer; font-size: 12px; padding: 0;">取消当前结果</button>
+                        <button id="failed-sources-btn" style="display: none; border: none; background: none; color: var(--cv-danger); cursor: pointer; font-size: 12px; padding: 0;"></button>
+                        <button id="select-filtered-btn" style="border: none; background: none; color: var(--cv-primary); cursor: pointer; font-size: 12px; padding: 0;">选择当前结果</button>
+                        <button id="unselect-filtered-btn" style="border: none; background: none; color: var(--cv-primary); cursor: pointer; font-size: 12px; padding: 0;">取消当前结果</button>
                     </div>
                 </div>
                 <div id="failed-sources" style="display: none; margin-bottom: 8px; padding: 8px 10px; border: 1px solid #fca5a5; border-radius: 8px; background: #fef2f2; font-size: 12px;"></div>
@@ -3823,44 +3842,45 @@
                     <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
                         <div id="conv-list" style="flex: 1; min-height: 0; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px; background: #fff;"></div>
                         <div style="display: flex; justify-content: center; align-items: center; gap: 12px; padding-top: 8px;">
-                            <button id="page-prev-btn" style="padding: 4px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">上一页</button>
-                            <span id="page-info" style="font-size: 12px; color: #666;">第 1 / 1 页</span>
-                            <button id="page-next-btn" style="padding: 4px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">下一页</button>
+                            <button id="page-prev-btn" style="padding: 4px 12px; border: 1px solid var(--cv-primary-border); border-radius: 6px; background: #fff; color: var(--cv-primary); cursor: pointer;">上一页</button>
+                            <span id="page-info" style="font-size: 12px; color: var(--cv-text-muted);">第 1 / 1 页</span>
+                            <button id="page-next-btn" style="padding: 4px 12px; border: 1px solid var(--cv-primary-border); border-radius: 6px; background: #fff; color: var(--cv-primary); cursor: pointer;">下一页</button>
                         </div>
                     </div>
                 </div>
-                <div id="bulk-toast" style="display: none; align-items: center; margin-top: 8px; font-size: 12px; color: #333;"></div>
+                <div id="bulk-toast" style="display: none; align-items: center; margin-top: 8px; font-size: 12px; color: var(--cv-text);"></div>
                 <div id="settings-panel" style="display: none; margin-top: 8px; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb;">
                     <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; margin-bottom: 8px;">
                         <input id="include-attachments-picker" type="checkbox" ${state.includeAttachments ? 'checked' : ''} style="margin-top: 2px;">
                         <span>
                             <strong style="display: block; font-size: 13px;">同时下载上传和生成的附件</strong>
-                            <span style="display: block; margin-top: 2px; color: #666; font-size: 12px;">默认关闭；开启后导出时间和 ZIP 体积可能明显增加。</span>
+                            <span style="display: block; margin-top: 2px; color: var(--cv-text-muted); font-size: 12px;">默认关闭；开启后导出时间和 ZIP 体积可能明显增加。</span>
                         </span>
                     </label>
                     <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; margin-bottom: 8px;">
                         <input id="merge-zip-picker" type="checkbox" ${isMergeZipEnabled() ? 'checked' : ''} style="margin-top: 2px;">
                         <span>
                             <strong style="display: block; font-size: 13px;">完成后尝试合并为一个 ZIP（实验功能）</strong>
-                            <span style="display: block; margin-top: 2px; color: #666; font-size: 12px;">默认关闭；开启后各批次 ZIP 会暂存在浏览器本地，全部完成后合并下载一个总 ZIP。</span>
+                            <span style="display: block; margin-top: 2px; color: var(--cv-text-muted); font-size: 12px;">默认关闭；开启后各批次 ZIP 会暂存在浏览器本地，全部完成后合并下载一个总 ZIP。</span>
                         </span>
                     </label>
                     <div style="display: flex; align-items: center; gap: 8px; font-size: 13px;">
-                        <span style="color: #666;">每个 ZIP 最多：</span>
+                        <span style="color: var(--cv-text-muted);">每个 ZIP 最多：</span>
                         <input id="batch-size-input" type="number" min="1" value="${state.batchSize}" style="width: 64px; padding: 6px; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box;">
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; margin-top: 12px;">
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <button id="settings-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">导出设置</button>
-                        <button id="clear-selection-btn" style="border: none; background: none; color: #666; cursor: pointer; font-size: 13px; padding: 8px 4px;">清空选择</button>
+                        <button id="settings-btn" style="padding: 8px 12px; border: 1px solid var(--cv-primary-border); border-radius: 6px; background: #fff; color: var(--cv-primary); cursor: pointer;">导出设置</button>
+                        <button id="clear-selection-btn" style="border: none; background: none; color: var(--cv-text-muted); cursor: pointer; font-size: 13px; padding: 8px 4px;">清空选择</button>
                     </div>
-                    <div id="footer-selected" style="flex: 1; text-align: center; font-size: 13px; color: #333;">已选择 0 条</div>
+                    <div id="footer-selected" style="flex: 1; text-align: center; font-size: 13px; color: var(--cv-text);">已选择 0 条</div>
                     <div style="display: flex; gap: 32px; align-items: center;">
                         <button id="cancel-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">取消</button>
-                        <button id="export-selected-btn" style="padding: 8px 16px; border: none; border-radius: 6px; background: #10a37f; color: #fff; cursor: pointer; font-weight: bold;" disabled>导出已选择的 0 条</button>
+                        <button id="export-selected-btn" style="padding: 8px 16px; border: none; border-radius: 6px; background: var(--cv-primary); color: #fff; cursor: pointer; font-weight: bold;" disabled>导出已选择的 0 条</button>
                     </div>
                 </div>
+                <div style="margin-top: 8px; text-align: center; font-size: 11px; color: var(--cv-text-muted);">ChatVault Exporter 是独立的第三方工具，与 OpenAI 或 Obsidian 官方无关。</div>
             `;
 
             // 列表行 + 文件夹树 + 错误卡片样式一次性注入
@@ -3869,23 +3889,24 @@
                 style.id = 'cgx-picker-style';
                 style.textContent = `
                     #conv-list .cgx-row{display:flex;gap:8px;padding:8px;border:1px solid #e5e7eb;border-radius:6px;margin-bottom:8px;cursor:pointer;align-items:flex-start;}
+                    #conv-list .cgx-row:hover{background:var(--cv-primary-soft);}
                     #conv-list .cgx-content{flex:1;min-width:0;}
                     #conv-list .cgx-title{font-weight:bold;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-                    #conv-list .cgx-meta{font-size:12px;color:#666;}
+                    #conv-list .cgx-meta{font-size:12px;color:var(--cv-text-muted);}
                     #conv-list .cgx-tags{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;}
-                    #conv-list .cgx-tag-personal{background:#f3f4f6;color:#374151;padding:2px 6px;border-radius:999px;font-size:11px;}
-                    #conv-list .cgx-tag-project{background:#eef2ff;color:#4338ca;padding:2px 6px;border-radius:999px;font-size:11px;}
+                    #conv-list .cgx-tag-personal{background:#f3f4f6;color:var(--cv-text);padding:2px 6px;border-radius:999px;font-size:11px;}
+                    #conv-list .cgx-tag-project{background:var(--cv-primary-soft);color:var(--cv-primary);padding:2px 6px;border-radius:999px;font-size:11px;}
                     #conv-list .cgx-tag-team{background:#ecfdf5;color:#047857;padding:2px 6px;border-radius:999px;font-size:11px;}
-                    #conv-list .cgx-tag-archived{background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:999px;font-size:11px;}
+                    #conv-list .cgx-tag-archived{background:#fef3c7;color:var(--cv-warning);padding:2px 6px;border-radius:999px;font-size:11px;}
                     #conv-list .cgx-error-card{border:1px solid #fca5a5;border-radius:8px;background:#fef2f2;padding:10px 12px;margin-bottom:8px;}
                     #folder-tree .cgx-folder{display:flex;align-items:center;gap:6px;padding:6px 6px;border-radius:6px;cursor:pointer;font-size:13px;}
-                    #folder-tree .cgx-folder:hover{background:#f3f4f6;}
-                    #folder-tree .cgx-folder-active{background:#e0e7ff;font-weight:bold;}
+                    #folder-tree .cgx-folder:hover{background:var(--cv-primary-soft);}
+                    #folder-tree .cgx-folder-active{background:var(--cv-selected);font-weight:bold;}
                     #folder-tree .cgx-folder-cb{flex:none;margin:0;}
                     #folder-tree .cgx-folder-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-                    #folder-tree .cgx-folder-count{color:#666;font-size:12px;flex:none;}
-                    #folder-tree .cgx-folder-arrow{cursor:pointer;color:#666;width:14px;flex:none;user-select:none;text-align:center;}
-                    #folder-tree .cgx-folder-retry{border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;font-size:11px;padding:1px 6px;color:#dc2626;flex:none;}
+                    #folder-tree .cgx-folder-count{color:var(--cv-text-muted);font-size:12px;flex:none;}
+                    #folder-tree .cgx-folder-arrow{cursor:pointer;color:var(--cv-text-muted);width:14px;flex:none;user-select:none;text-align:center;}
+                    #folder-tree .cgx-folder-retry{border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;font-size:11px;padding:1px 6px;color:var(--cv-danger);flex:none;}
                 `;
                 dialog.appendChild(style);
             }
@@ -4173,11 +4194,12 @@
      * 入口：打开导出功能 = 直接进入统一聊天选择页（个人/项目/团队在同一列表中筛选）
      */
     function showExportDialog(options = {}) {
-        console.info('[ChatGPT Exporter] Opening unified conversation picker');
+        console.info('[ChatVault Exporter] Opening unified conversation picker');
         showConversationPicker({ includeAttachments: Boolean(options.includeAttachments) });
     }
 
 
+    // window.ChatGPTExporter / data-chatgpt-exporter-* 属性 / CHATGPT_EXPORTER_* 事件名均为兼容旧版本保留（与 content script / popup 握手）
     window.ChatGPTExporter = window.ChatGPTExporter || {};
     const previousRuntimeVersion = document.documentElement.getAttribute('data-chatgpt-exporter-version');
     if (previousRuntimeVersion !== ATTACHMENT_EXPORT_VERSION) {
@@ -4195,6 +4217,7 @@
         startScheduledExport
     });
 
+    ensureChatVaultStyles();
     document.documentElement.setAttribute('data-chatgpt-exporter-ready', '1');
     document.documentElement.setAttribute('data-chatgpt-exporter-version', ATTACHMENT_EXPORT_VERSION);
     const runtimeButton = document.getElementById('gpt-rescue-btn');
@@ -4202,9 +4225,9 @@
         runtimeButton.onclick = showExportDialog;
         if (!runtimeButton.disabled) runtimeButton.textContent = EXPORT_BUTTON_LABEL;
         runtimeButton.dataset.exporterVersion = ATTACHMENT_EXPORT_VERSION;
-        runtimeButton.title = `ChatGPT Exporter v${ATTACHMENT_EXPORT_VERSION}`;
+        runtimeButton.title = `ChatVault Exporter v${ATTACHMENT_EXPORT_VERSION}`;
     }
-    console.info('[ChatGPT Exporter] recovery-stable-v1 ready');
+    console.info('[ChatVault Exporter] recovery-stable-v1 ready');
     window.dispatchEvent(new CustomEvent('CHATGPT_EXPORTER_READY'));
 
     window.addEventListener('message', (event) => {
@@ -4225,10 +4248,10 @@
                     api.startManualExport(data.payload?.mode, data.payload?.workspaceId);
                     break;
                 default:
-                    console.warn('[ChatGPT Exporter] 未知命令:', data.action);
+                    console.warn('[ChatVault Exporter] 未知命令:', data.action);
             }
         } catch (err) {
-            console.error('[ChatGPT Exporter] 处理命令失败:', err);
+            console.error('[ChatVault Exporter] 处理命令失败:', err);
         }
     });
 
