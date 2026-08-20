@@ -111,7 +111,32 @@
         }
     }
     const conversationDetailJitter = () => CONVERSATION_DETAIL_DELAY_BASE + Math.random() * CONVERSATION_DETAIL_DELAY_JITTER;
-    const sanitizeFilename = (name) => name.replace(/[\/\\?%*:|"<>]/g, '-').trim();
+    // --- 输出命名（Windows 安全 + 防重名） ---
+    // 外层 ZIP：聊天_/项目_/混合导出_…_YYYYMMDD-HHmm[_批次NN].zip
+    // 内部文件：YYYYMMDD_聊天标题_短ID.{md,json}；附件目录为同名 名称_assets/
+    const WINDOWS_RESERVED_NAMES = new Set(['CON', 'PRN', 'AUX', 'NUL',
+        'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+        'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9']);
+    const sanitizeWinName = (name, maxLen = 60) => {
+        let s = String(name || '').replace(/[\/\\:*?"<>|]/g, '-').replace(/[\r\n]+/g, ' ').trim();
+        s = s.replace(/^\.+/, '').replace(/[.\s]+$/, ''); // 去除首尾空格和句点
+        if (s.length > maxLen) s = s.slice(0, maxLen).replace(/[.\s]+$/, '');
+        if (!s) s = '未命名';
+        if (WINDOWS_RESERVED_NAMES.has(s.toUpperCase())) s += '_'; // 避开 Windows 保留名
+        return s;
+    };
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const formatCompactDateTime = (date) => { // YYYYMMDD-HHmm
+        const d = date instanceof Date ? date : new Date(date);
+        const v = Number.isNaN(d.getTime()) ? new Date() : d;
+        return `${v.getFullYear()}${pad2(v.getMonth() + 1)}${pad2(v.getDate())}-${pad2(v.getHours())}${pad2(v.getMinutes())}`;
+    };
+    const formatCompactDate = (epochSeconds) => { // YYYYMMDD（聊天创建日期）
+        const sec = normalizeEpochSeconds(epochSeconds || 0);
+        const v = sec ? new Date(sec * 1000) : new Date();
+        return `${v.getFullYear()}${pad2(v.getMonth() + 1)}${pad2(v.getDate())}`;
+    };
+    const shortConversationId = (id) => String(id || '').replace(/-/g, '').slice(0, 6) || 'unknown';
     const normalizeEpochSeconds = (value) => {
         if (!value) return 0;
         if (typeof value === 'number' && Number.isFinite(value)) {
@@ -153,21 +178,88 @@
         return match ? match[1] : null;
     }
 
+    // Markdown 与 JSON 共用 basename；短 ID 防止同标题/同日同名互相覆盖
+    function conversationBaseName(convData) {
+        let title = convData?.title;
+        if (!title || title.trim().toLowerCase() === 'new chat') title = '未命名聊天';
+        return `${formatCompactDate(convData?.create_time)}_${sanitizeWinName(title, 50)}_${shortConversationId(convData?.conversation_id)}`;
+    }
+
     function generateUniqueFilename(convData) {
-        const convId = convData.conversation_id || '';
-        const shortId = convId.includes('-') ? convId.split('-').pop() : (convId || Date.now().toString(36));
-        let baseName = convData.title;
-        if (!baseName || baseName.trim().toLowerCase() === 'new chat') {
-            baseName = 'Untitled Conversation';
-        }
-        return `${sanitizeFilename(baseName)}_${shortId}.json`;
+        return `${conversationBaseName(convData)}.json`;
     }
 
     function generateMarkdownFilename(convData) {
-        const jsonName = generateUniqueFilename(convData);
-        return jsonName.endsWith('.json')
-            ? `${jsonName.slice(0, -5)}.md`
-            : `${jsonName}.md`;
+        return `${conversationBaseName(convData)}.md`;
+    }
+
+    // ZIP 内部目录：个人普通聊天=聊天/；个人项目=项目/项目名/；
+    // 团队普通聊天=团队/团队名/聊天/；团队项目=团队/团队名/项目/项目名/
+    // 项目名只来自已验证的 projectTitle 字段；teamName 为数据模型已有字段，缺失时走个人分支
+    const routeConversationFolder = (zip, entry) => {
+        const proj = entry?.projectTitle ? sanitizeWinName(entry.projectTitle, 50) : null;
+        const team = entry?.teamName ? sanitizeWinName(entry.teamName, 50) : null;
+        if (team && proj) return zip.folder('团队').folder(team).folder('项目').folder(proj);
+        if (team) return zip.folder('团队').folder(team).folder('聊天');
+        if (proj) return zip.folder('项目').folder(proj);
+        return zip.folder('聊天');
+    };
+
+    // --- 外层 ZIP 命名 ---
+    // naming = { kind, projectTitle, selectedCount, projectTotalCount, singleTitle }
+    // kind: chat_single / chats / project_all / project_part / mixed
+    function buildZipBaseName(naming, count) {
+        const dt = formatCompactDateTime(new Date());
+        const n = Number(count) || 0;
+        const kind = naming?.kind || 'mixed';
+        if (kind === 'chat_single' && naming.singleTitle) {
+            return `聊天_${sanitizeWinName(naming.singleTitle, 50)}_${dt}`;
+        }
+        if ((kind === 'project_all' || kind === 'project_part') && naming.projectTitle) {
+            const proj = sanitizeWinName(naming.projectTitle, 50);
+            return kind === 'project_all'
+                ? `项目_${proj}_${n}条_${dt}`
+                : `项目_${proj}_已选${n}条_${dt}`;
+        }
+        if (kind === 'chats' || kind === 'chat_single') return `聊天_${n}条_${dt}`;
+        return `混合导出_${n}条_${dt}`;
+    }
+
+    // 多 ZIP 输出时扩展名前加批次；合并成功的总 ZIP 不加批次后缀
+    function buildPartZipFilename(baseName, part, multiPart) {
+        return multiPart
+            ? `${baseName}_批次${String(part).padStart(2, '0')}.zip`
+            : `${baseName}.zip`;
+    }
+
+    // 从条目列表推断命名元数据（picker 创建任务时用；projectTotalCount 由 fullList 统计）
+    function computeSelectionNaming(entries, fullList = null) {
+        const list = Array.isArray(entries) ? entries : [];
+        const titles = new Set(list.map(e => e?.projectTitle).filter(Boolean));
+        if (list.length === 1 && !list[0]?.projectTitle) {
+            return { kind: 'chat_single', singleTitle: list[0]?.title || '未命名聊天', selectedCount: 1, projectTotalCount: 1 };
+        }
+        if (titles.size === 0) return { kind: 'chats', selectedCount: list.length };
+        if (titles.size === 1 && list.every(e => e?.projectTitle)) {
+            const projectTitle = [...titles][0];
+            let projectTotalCount = list.length;
+            if (Array.isArray(fullList) && fullList.length > 0) {
+                const total = fullList.filter(e => e?.projectTitle === projectTitle).length;
+                if (total > 0) projectTotalCount = total;
+            }
+            return {
+                kind: list.length >= projectTotalCount ? 'project_all' : 'project_part',
+                projectTitle, selectedCount: list.length, projectTotalCount
+            };
+        }
+        return { kind: 'mixed', selectedCount: list.length };
+    }
+
+    // 旧任务没有 naming 元数据时按条目的 projectTitle 分布回退推断；
+    // 无法确认「全部」时一律按「已选」处理（projectTotalCount 未知 → project_part）
+    function inferTaskNaming(task) {
+        if (task?.naming && task.naming.kind) return task.naming;
+        return computeSelectionNaming(task?.conversations || []);
     }
 
     const ATTACHMENT_EXPORT_VERSION = '1.5.0';
@@ -340,7 +432,7 @@
         const files = [];
         const sandboxPaths = new Map();
         const usedNames = new Set();
-        const folderName = generateUniqueFilename(convData).replace(/\.json$/i, '') + '_files';
+        const folderName = conversationBaseName(convData) + '_assets'; // 附件放对应聊天旁：聊天名_assets/
 
         for (const reference of references) {
             try {
@@ -668,6 +760,8 @@
                 generated_at: new Date().toISOString(),
                 failures: []
             };
+            let exportedCount = 0; // 实际写入 ZIP 的聊天条数（外层 ZIP 命名用）
+            let backupProjectCount = 0; // 整量备份路径检测到的项目数（命名推断用）
             const recordConversationFailure = (entry, project, err, pending = false) => {
                 failedExportReport.failures.push({
                     conversation_id: entry?.id || null,
@@ -710,10 +804,8 @@
                 for (const entry of conversationEntries) {
                     const convData = data.get(entry.id);
                     if (!convData) continue;
-                    const target = entry?.projectTitle
-                        ? zip.folder(sanitizeFilename(entry.projectTitle))
-                        : zip;
-                    await addConversationToZip(target, convData, workspaceId, attachmentReport);
+                    await addConversationToZip(routeConversationFolder(zip, entry), convData, workspaceId, attachmentReport);
+                    exportedCount++;
                 }
             } else {
                 btn.textContent = '📂 获取项目外对话…';
@@ -724,13 +816,15 @@
                 for (const entry of orphanIds.map(id => ({ id }))) {
                     const convData = orphanResult.data.get(entry.id);
                     if (!convData) continue;
-                    await addConversationToZip(zip, convData, workspaceId, attachmentReport);
+                    await addConversationToZip(routeConversationFolder(zip, entry), convData, workspaceId, attachmentReport);
+                    exportedCount++;
                 }
 
                 btn.textContent = '🔍 获取项目列表…';
                 const projects = await getProjects(workspaceId);
+                backupProjectCount = projects.length;
                 for (const project of projects) {
-                    const projectFolder = zip.folder(sanitizeFilename(project.title));
+                    const projectFolder = routeConversationFolder(zip, { projectTitle: project.title });
                     btn.textContent = `📂 项目: ${project.title}`;
                     const projectConvIds = await collectIds(btn, workspaceId, project.id);
                     if (projectConvIds.length === 0) continue;
@@ -743,6 +837,7 @@
                         const convData = projectResult.data.get(entry.id);
                         if (!convData) continue;
                         await addConversationToZip(projectFolder, convData, workspaceId, attachmentReport);
+                        exportedCount++;
                     }
                 }
             }
@@ -755,23 +850,11 @@
             }
             btn.textContent = '📦 生成 ZIP 文件…';
             const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-            const date = new Date().toISOString().slice(0, 10);
-            const selectionType = exportType || ((Array.isArray(conversationEntries) && conversationEntries.length > 0) ? 'selected' : 'full');
-            let filename = '';
-            if (selectionType === 'selected') {
-                filename = mode === 'team'
-                    ? `chatgpt_team_selected_${workspaceId}_${date}.zip`
-                    : mode === 'project'
-                        ? `chatgpt_project_selected_${date}.zip`
-                        : `chatgpt_personal_selected_${date}.zip`;
-            } else {
-                filename = mode === 'team'
-                    ? `chatgpt_team_backup_${workspaceId}_${date}.zip`
-                    : mode === 'project'
-                        ? `chatgpt_project_backup_${date}.zip`
-                        : `chatgpt_personal_backup_${date}.zip`;
-            }
-            downloadFile(blob, filename);
+            // 统一外层 ZIP 命名：选中的条目按 projectTitle 分布推断；整量备份有项目即混合导出
+            const naming = (Array.isArray(conversationEntries) && conversationEntries.length > 0)
+                ? computeSelectionNaming(conversationEntries)
+                : { kind: backupProjectCount > 0 ? 'mixed' : 'chats', selectedCount: exportedCount };
+            downloadFile(blob, `${buildZipBaseName(naming, exportedCount)}.zip`);
             const attachmentSummary = attachmentReport
                 ? `\n附件：检测 ${attachmentReport.detected}，成功 ${attachmentReport.downloaded}，失败 ${attachmentReport.failed}。`
                 : '';
@@ -822,7 +905,7 @@
 
     // 选择导出 = 创建持久化分批任务并打开任务面板；由「开始/继续导出」按钮手动驱动
     // 返回 true=已创建任务；false=用户在覆盖确认中取消（调用方据此保留选择草稿）
-    async function startSelectiveExportProcess(mode, workspaceId, conversationEntries, includeAttachments = false, batchSize = 50) {
+    async function startSelectiveExportProcess(mode, workspaceId, conversationEntries, includeAttachments = false, batchSize = 50, naming = null) {
         const existing = loadExportTask();
         if (existing) {
             const prog = getTaskProgress(existing);
@@ -830,13 +913,16 @@
                 && !confirm(`已存在未完成的导出任务（剩余 ${prog.pending.length} 条）。\n确定要清除它并开始新的导出任务吗？`)) {
                 return false;
             }
+            // 旧任务被新任务替换：一并清理其合并实验暂存的分批 ZIP Blob
+            deleteMergeBatchRecords(existing.selection_id);
         }
         const task = createExportTask({
             mode,
             workspaceId,
             includeAttachments,
             batchSize,
-            entries: conversationEntries
+            entries: conversationEntries,
+            naming
         });
         saveExportTask(task);
         showExportTaskDialog();
@@ -1363,6 +1449,7 @@
             if (!task.nextPart) task.nextPart = 1;
             if (!task.batchSize) task.batchSize = 50;
             if (!task.status) task.status = 'idle'; // idle / running / paused / complete
+            if (!task.mergeStatus) task.mergeStatus = 'not_requested'; // 合并实验状态；旧任务默认未请求
             // 废弃旧 scheduler 状态：历史遗留的 rate_limited / nextRetryAt / cooldownMs 一律归零
             if (task.status === 'rate_limited') task.status = 'paused';
             delete task.nextRetryAt;
@@ -1377,7 +1464,299 @@
         try { localStorage.removeItem(EXPORT_TASK_KEY); } catch (_) {}
     }
 
+    // --- 导出成功记录（localStorage 只存元数据 + 清单，最多 100 条，超出淘汰最旧） ---
+    // 只记录「真正成功」的任务：见 maybeRecordExportHistory 的判断条件
+    const EXPORT_HISTORY_KEY = 'chatgpt_exporter_success_history_v1';
+    const EXPORT_HISTORY_MAX = 100;
+
+    function loadExportHistory() {
+        try {
+            const raw = localStorage.getItem(EXPORT_HISTORY_KEY);
+            if (!raw) return [];
+            const list = JSON.parse(raw);
+            return Array.isArray(list) ? list : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function saveExportHistory(list) {
+        try {
+            localStorage.setItem(EXPORT_HISTORY_KEY, JSON.stringify(list.slice(0, EXPORT_HISTORY_MAX)));
+        } catch (e) {
+            console.warn('[ChatGPT Exporter] 保存导出记录失败:', e);
+        }
+    }
+
+    // 选择清单（Selection Manifest）：任务页「下载选择清单」与导出记录共用它重新生成
+    function buildTaskManifest(task) {
+        return {
+            selection_id: task.selection_id,
+            created_at: task.created_at,
+            total: task.conversations.length,
+            conversations: task.conversations.map(c => ({
+                id: c.id,
+                title: c.title,
+                projectTitle: c.projectTitle,
+                update_time: c.update_time
+            }))
+        };
+    }
+
+    // 导出类型标签：项目名只来自已验证的 projectTitle 字段，不用 gizmo_id 推断
+    function exportTypeLabel(task) {
+        const convs = task.conversations || [];
+        const projTitles = new Set(convs.map(c => c.projectTitle).filter(Boolean));
+        if (projTitles.size === 0) return '聊天';
+        if (projTitles.size === 1 && convs.every(c => c.projectTitle)) return '单一项目';
+        if (convs.every(c => c.projectTitle)) return '多个项目';
+        return '混合导出';
+    }
+
+    // 任务被判定「真正完成」时写入导出记录；同一 selection_id 只写一次（断点续传不重复）。
+    // 返回 true = 本次写入了记录。
+    function maybeRecordExportHistory(task) {
+        try {
+            if (!task || task.status !== 'complete') return false;
+            // 合并实验进行中（waiting/merging）：等合并出结果后再写，merged_zip 需填真实值
+            if (task.mergeStatus === 'waiting' || task.mergeStatus === 'merging') return false;
+            const prog = getTaskProgress(task);
+            if (prog.selected === 0) return false;
+            if (prog.pending.length !== 0 || prog.failed.length !== 0) return false; // 部分成功/有失败不记录
+            if (prog.exported !== prog.selected) return false; // 成功数必须等于原选择数
+            const parts = Array.isArray(task.completedParts) ? task.completedParts : [];
+            if (parts.length === 0) return false; // 至少实际生成过一个 ZIP
+            if (parts.some(p => !(p.count > 0))) return false; // 各批次条数必须有效
+            if (parts.reduce((s, p) => s + p.count, 0) !== prog.exported) return false; // 批次合计 == 成功数
+            const history = loadExportHistory();
+            if (history.some(r => r.selection_id === task.selection_id)) return false; // 去重
+            const naming = inferTaskNaming(task);
+            const record = {
+                selection_id: task.selection_id,
+                started_at: task.created_at,
+                completed_at: new Date().toISOString(),
+                export_type: exportTypeLabel(task), // 聊天 / 单一项目 / 多个项目 / 混合导出
+                project_title: naming.projectTitle || null,
+                selected_count: prog.selected,
+                success_count: prog.exported,
+                zip_count: parts.length,
+                parts: parts.map(p => ({ part: p.part, count: p.count })),
+                merged_zip: task.mergeStatus === 'completed', // 阶段 B 合并成功后为真实值
+                final_filename: `${buildZipBaseName(naming, prog.selected)}.zip`,
+                include_attachments: Boolean(task.includeAttachments),
+                manifest: buildTaskManifest(task) // 保存清单数据，供记录页重新下载
+            };
+            history.unshift(record);
+            saveExportHistory(history);
+            return true;
+        } catch (e) {
+            console.warn('[ChatGPT Exporter] 写入导出记录失败:', e);
+            return false;
+        }
+    }
+
+    // --- 分批 ZIP 合并实验功能（默认关闭；独立开关 + 独立 IndexedDB，不侵入分批导出核心） ---
+    // 每个批次成功生成 ZIP 后暂存 Blob；全部完成后合并为一个总 ZIP。
+    // 合并失败绝不影响分批导出结果：分批 ZIP 全部保留，任务仍显示分批导出成功。
+    const MERGE_ZIP_SETTING_KEY = 'chatgpt_exporter_merge_zip_v1';
+    const isMergeZipEnabled = () => {
+        try { return localStorage.getItem(MERGE_ZIP_SETTING_KEY) === '1'; } catch (_) { return false; }
+    };
+    const setMergeZipEnabled = (on) => {
+        try { localStorage.setItem(MERGE_ZIP_SETTING_KEY, on ? '1' : '0'); } catch (_) {}
+    };
+
+    // 独立 DB（不动 chatgpt-exporter-cache 的版本与 conversations store，旧数据零影响）
+    const MERGE_DB_NAME = 'chatgpt-exporter-merge';
+    const MERGE_DB_VERSION = 1;
+    const MERGE_STORE = 'batchZips'; // key = `${selection_id}#${part}`
+    let mergeDBPromise = null;
+
+    function openMergeDB() {
+        if (mergeDBPromise) return mergeDBPromise;
+        mergeDBPromise = new Promise((resolve, reject) => {
+            const req = indexedDB.open(MERGE_DB_NAME, MERGE_DB_VERSION);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(MERGE_STORE)) {
+                    db.createObjectStore(MERGE_STORE, { keyPath: 'key' });
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+        return mergeDBPromise;
+    }
+
+    async function saveMergeBatchRecord(selectionId, part, manifest, files, blob) {
+        try {
+            const db = await openMergeDB();
+            const record = {
+                key: `${selectionId}#${part}`,
+                selection_id: selectionId,
+                part,
+                created_at: new Date().toISOString(),
+                count: manifest.exported_count,
+                conversation_ids: manifest.conversation_ids,
+                files, // 该批次 ZIP 内的实际文件清单（含目录路径）
+                blob
+            };
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(MERGE_STORE, 'readwrite');
+                tx.objectStore(MERGE_STORE).put(record);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        } catch (e) {
+            // 暂存失败只影响合并能力，不影响分批导出本身
+            console.warn('[ChatGPT Exporter] 保存批次 ZIP 暂存失败（不影响分批导出）:', e);
+        }
+    }
+
+    async function loadMergeBatchRecords(selectionId) {
+        try {
+            const db = await openMergeDB();
+            const all = await new Promise((resolve, reject) => {
+                const tx = db.transaction(MERGE_STORE, 'readonly');
+                const req = tx.objectStore(MERGE_STORE).getAll();
+                req.onsuccess = () => resolve(req.result || []);
+                req.onerror = () => reject(req.error);
+            });
+            return all.filter(r => r.selection_id === selectionId).sort((a, b) => a.part - b.part);
+        } catch (e) {
+            console.warn('[ChatGPT Exporter] 读取批次 ZIP 暂存失败:', e);
+            return [];
+        }
+    }
+
+    async function deleteMergeBatchRecords(selectionId) {
+        try {
+            const db = await openMergeDB();
+            const records = await loadMergeBatchRecords(selectionId);
+            if (records.length === 0) return;
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(MERGE_STORE, 'readwrite');
+                records.forEach(r => tx.objectStore(MERGE_STORE).delete(r.key));
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        } catch (e) {
+            console.warn('[ChatGPT Exporter] 清理批次 ZIP 暂存失败:', e);
+        }
+    }
+
+    // 合并入口：只在任务已完成后调用；single-flight；任何失败只落 mergeStatus=failed。
+    // 不重新请求/重新导出任何聊天，数据全部来自 IndexedDB 暂存的批次 ZIP。
+    let mergeRunning = false;
+    async function mergeTaskZips(selectionId, onDone = null) {
+        if (mergeRunning) return;
+        const task = loadExportTask();
+        if (!task || task.selection_id !== selectionId) return;
+        if (task.status !== 'complete') return;
+        if (task.mergeStatus === 'merging' || task.mergeStatus === 'completed') return;
+        mergeRunning = true;
+        try {
+            const records = await loadMergeBatchRecords(selectionId);
+            if (records.length === 0) {
+                task.mergeStatus = 'failed';
+                task.mergeError = '此任务创建时未保存分批文件，无法合并';
+                saveExportTask(task);
+                maybeRecordExportHistory(task); // 分批导出本身已成功：历史照记，merged_zip=false
+                return;
+            }
+            task.mergeStatus = 'merging';
+            delete task.mergeError;
+            saveExportTask(task);
+
+            const master = new JSZip();
+            const usedNames = new Set();
+            const allConvIds = [];
+            let fileCount = 0;
+            for (const rec of records) {
+                const partZip = await JSZip.loadAsync(rec.blob);
+                // 批次 manifest 存到总 ZIP 的 _manifests/batch-NNN.json
+                master.file(`_manifests/batch-${String(rec.part).padStart(3, '0')}.json`, JSON.stringify({
+                    selection_id: rec.selection_id,
+                    part: rec.part,
+                    created_at: rec.created_at,
+                    count: rec.count,
+                    conversation_ids: rec.conversation_ids,
+                    files: rec.files
+                }, null, 2));
+                for (const path of Object.keys(partZip.files)) {
+                    const file = partZip.files[path];
+                    if (file.dir) continue;
+                    let outPath = path;
+                    if (usedNames.has(outPath)) {
+                        // 跨批次重名（如 batch-manifest.json / 附件报告）：安全去重，不静默覆盖
+                        const dot = path.lastIndexOf('.');
+                        const base = dot > 0 ? path.slice(0, dot) : path;
+                        const ext = dot > 0 ? path.slice(dot) : '';
+                        let i = 2;
+                        let candidate = `${base}__批次${String(rec.part).padStart(2, '0')}${ext}`;
+                        while (usedNames.has(candidate)) {
+                            candidate = `${base}__批次${String(rec.part).padStart(2, '0')}_${i}${ext}`;
+                            i++;
+                        }
+                        outPath = candidate;
+                    }
+                    usedNames.add(outPath);
+                    master.file(outPath, await file.async('uint8array'));
+                    fileCount++;
+                }
+                allConvIds.push(...(rec.conversation_ids || []));
+            }
+
+            // 合并验证：唯一聊天 ID 数 == 成功导出数；无重复 ID；无缺失 ID；文件条数与格式相符（每聊天至少 md+json）
+            const uniqueIds = new Set(allConvIds);
+            const expected = new Set(task.exportedIds);
+            const missing = [...expected].filter(id => !uniqueIds.has(id));
+            if (uniqueIds.size !== allConvIds.length || uniqueIds.size !== expected.size || missing.length > 0) {
+                throw new Error(`合并校验失败：唯一聊天 ${uniqueIds.size} / 成功导出 ${expected.size} / 重复 ${allConvIds.length - uniqueIds.size} / 缺失 ${missing.length}`);
+            }
+            if (fileCount < uniqueIds.size * 2) {
+                throw new Error(`合并校验失败：文件条数 ${fileCount} 少于聊天数 ${uniqueIds.size} 对应的 md+json 数量`);
+            }
+            // 总 ZIP 根目录加 master-manifest.json
+            master.file('master-manifest.json', JSON.stringify({
+                selection_id: selectionId,
+                generated_at: new Date().toISOString(),
+                total_parts: records.length,
+                conversation_count: uniqueIds.size,
+                conversation_ids: [...uniqueIds],
+                file_count: fileCount
+            }, null, 2));
+
+            const blob = await master.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+            const naming = inferTaskNaming(task);
+            // 规则 7：合并成功的总 ZIP 不加批次后缀
+            downloadFile(blob, `${buildZipBaseName(naming, task.conversations.length)}.zip`);
+
+            const cur = loadExportTask();
+            if (cur && cur.selection_id === selectionId) {
+                cur.mergeStatus = 'completed';
+                delete cur.mergeError;
+                saveExportTask(cur);
+                maybeRecordExportHistory(cur); // merged_zip=true 落历史
+            }
+        } catch (e) {
+            // 内容过大 / 内存不足 / 浏览器中止 / JSZip 报错：分批 ZIP 全部保留，任务仍是分批导出成功
+            console.warn('[ChatGPT Exporter] 合并分批 ZIP 失败（分批文件不受影响）:', e);
+            const cur = loadExportTask();
+            if (cur && cur.selection_id === selectionId) {
+                cur.mergeStatus = 'failed';
+                cur.mergeError = e?.message || String(e);
+                saveExportTask(cur);
+                maybeRecordExportHistory(cur); // 分批导出本身已成功：历史照记，merged_zip=false
+            }
+        } finally {
+            mergeRunning = false;
+            if (onDone) onDone();
+        }
+    }
+
     // --- Conversation metadata 列表缓存 (localStorage，按 mode+workspace 区分) ---
+
     // 打开选择导出窗口时立即用缓存显示；只有点「刷新列表」才重新走网络分页
     const CONVLIST_CACHE_PREFIX = 'chatgpt_exporter_convlist_';
     // 列表缓存 schema：v4 = workspace/location 双维度模型 + 项目索引原子性（catalogComplete / indexed）。旧版本缓存一律作废。
@@ -1432,7 +1811,7 @@
         }
     }
 
-    function createExportTask({ mode, workspaceId, includeAttachments, batchSize, entries }) {
+    function createExportTask({ mode, workspaceId, includeAttachments, batchSize, entries, naming = null }) {
         return {
             selection_id: `sel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
             created_at: new Date().toISOString(),
@@ -1443,10 +1822,13 @@
             nextPart: 1,
             lastStop: null,
             status: 'idle',
+            naming: naming || null, // 外层 ZIP 命名元数据 { kind, projectTitle, selectedCount, projectTotalCount }；旧任务无此字段时按条目分布回退推断
+            mergeStatus: 'not_requested', // 分批合并实验功能状态（阶段 B）：not_requested / waiting / merging / completed / failed
             conversations: entries.map(e => ({
                 id: e.id,
                 title: e.title || 'Untitled Conversation',
                 projectTitle: e.projectTitle || null,
+                teamName: e.teamName || null, // 数据模型已有字段；供 ZIP 内团队目录路由使用
                 accountId: e.accountId || null, // 团队聊天需要带各自的 ChatGPT-Account-Id；个人/项目为 null
                 update_time: e.update_time || 0
             })),
@@ -1533,10 +1915,7 @@
                     continue;
                 }
                 const entry = entriesById.get(id) || { id };
-                const target = entry.projectTitle
-                    ? zip.folder(sanitizeFilename(entry.projectTitle))
-                    : zip;
-                await addConversationToZip(target, cached.convData, entry.accountId || task.workspaceId, attachmentReport);
+                await addConversationToZip(routeConversationFolder(zip, entry), cached.convData, entry.accountId || task.workspaceId, attachmentReport);
                 usedIds.push(id);
             }
             task.partBuffer = task.partBuffer.filter(id => !usedIds.includes(id) && !missedIds.includes(id));
@@ -1564,7 +1943,15 @@
                 }, null, 2));
             }
             const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-            downloadFile(blob, `export_part_${String(part).padStart(3, '0')}.zip`);
+            // 统一外层 ZIP 命名；计划输出多个 ZIP（选择数 > batchSize）时扩展名前加批次
+            const partNaming = inferTaskNaming(task);
+            const multiPart = task.conversations.length > task.batchSize;
+            downloadFile(blob, buildPartZipFilename(buildZipBaseName(partNaming, task.conversations.length), part, multiPart));
+            // 合并实验功能（独立开关）：暂存批次 ZIP Blob 与实际文件清单，供全部完成后合并；
+            // 暂存失败只影响合并能力，不影响本批次已下载的 ZIP
+            if (isMergeZipEnabled()) {
+                await saveMergeBatchRecord(task.selection_id, part, manifest, Object.keys(zip.files), blob);
+            }
             task.nextPart = part + 1;
             task.completedParts.push({ part, count: usedIds.length }); // 记录每包实际条数，完成态展示读取此处
             saveExportTask(task);
@@ -1700,6 +2087,15 @@
                         cur.status = 'complete';
                         cur.lastStop = null;
                         saveExportTask(cur);
+                        if (isMergeZipEnabled()) {
+                            // 合并实验：标记 waiting 后异步合并；历史记录等合并出结果后再写（merged_zip 真实值）
+                            cur.mergeStatus = 'waiting';
+                            saveExportTask(cur);
+                            mergeTaskZips(cur.selection_id, notifyState);
+                        } else {
+                            // 真正的完成分支：满足全部成功条件才写入导出记录（函数内部去重）
+                            maybeRecordExportHistory(cur);
+                        }
                     }
                     notifyState();
                     break;
@@ -1749,16 +2145,26 @@
         const closeDialog = () => {
             if (document.body.contains(overlay)) document.body.removeChild(overlay);
         };
+        // 关闭任务页 = 返回聊天选择页：不清除任务、不中止进行中的下载、不创建新任务；
+        // 任务正在运行时需中文确认（返回后任务继续后台运行）
+        const requestClose = () => {
+            const t = loadExportTask();
+            if (t && t.status === 'running' && exportTaskRunning) {
+                if (!confirm('导出仍在后台进行。返回聊天选择不会终止任务，是否继续？')) return;
+            }
+            closeDialog();
+            showConversationPicker();
+        };
 
         const progressToStatusLine = (text) => {
             const el = document.getElementById('task-status-line');
             if (el) el.textContent = text;
         };
         const statusLabels = {
-            idle: 'Idle（未开始）',
-            running: 'Running',
-            paused: 'Paused / Waiting for user',
-            complete: 'Complete'
+            idle: '未开始',
+            running: '导出中',
+            paused: '已暂停 / 等待手动继续',
+            complete: '已完成'
         };
 
         const render = () => {
@@ -1777,8 +2183,11 @@
             const statusColor = isComplete ? '#10a37f'
                 : current.status === 'running' ? '#1d4ed8' : '#333';
             dialog.innerHTML = `
-                <h2 style="margin-top:0; margin-bottom: 12px; font-size: 18px;">分批导出任务</h2>
-                <div style="margin-bottom: 10px; color: #666; font-size: 12px;">Selection ID：<code>${current.selection_id}</code></div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                    <h2 style="margin: 0; font-size: 18px;">分批导出任务</h2>
+                    <button id="task-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: #666; padding: 4px 8px;">✕</button>
+                </div>
+                <div style="margin-bottom: 10px; color: #666; font-size: 12px;">选择记录 ID：<code>${current.selection_id}</code></div>
                 <div id="task-counts" style="margin-bottom: 6px; font-size: 14px; line-height: 1.8;">
                     ${isComplete ? `
                         <div style="font-size: 16px; font-weight: bold; color: #10a37f; margin-bottom: 4px;">导出完成</div>
@@ -1789,7 +2198,7 @@
                         已生成：<strong>${zipCount} 个 ZIP</strong>
                         ${Array.isArray(current.completedParts) && current.completedParts.length > 0
                             ? `<div style="margin-top: 6px; font-size: 13px; line-height: 1.6; color: #333;">`
-                                + current.completedParts.map(p => `Part ${p.part} · ${p.count} 条`).join('<br>')
+                                + current.completedParts.map(p => `批次 ${p.part} · ${p.count} 条`).join('<br>')
                                 + `</div>`
                             : ''}
                     ` : `
@@ -1797,9 +2206,10 @@
                         已完成：<strong style="color:#10a37f;">${prog.exported}</strong><br>
                         待处理：<strong style="color:#b45309;">${prog.pending.length}</strong><br>
                         失败：<strong style="color:${prog.failed.length ? '#dc2626' : '#333'};">${prog.failed.length}</strong><br>
-                        当前 ZIP：Part <strong>${current.nextPart}</strong>　已收集：<strong>${partBuffered}/${currentPartTarget}</strong>（凑满才生成 ZIP）
+                        当前 ZIP：批次 <strong>${current.nextPart}</strong>　已收集：<strong>${partBuffered}/${currentPartTarget}</strong>（凑满才生成 ZIP）
                     `}
                 </div>
+                <div id="task-merge-status" style="margin-bottom: 10px; font-size: 13px;"></div>
                 ${isComplete ? '' : `
                     <div style="margin-bottom: 12px; font-size: 13px;">
                         当前状态：<strong id="task-run-state" style="color:${statusColor};">${statusLabel}</strong>
@@ -1813,23 +2223,23 @@
                 <div id="task-status-line" style="margin-bottom: 10px; font-size: 12px; color: #666; min-height: 16px;"></div>
                 <div id="task-verify-result" style="margin-bottom: 10px; font-size: 12px; color: #333;"></div>
                 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button id="task-toggle-btn" style="padding: 8px 12px; border: none; border-radius: 6px; background: #10a37f; color: #fff; cursor: pointer; font-weight: bold;"></button>
-                    <button id="task-verify-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">Verify Export</button>
-                    <button id="task-manifest-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">Download Selection Manifest</button>
+                    ${isComplete
+                        ? `<span id="task-toggle-badge" style="display: inline-block; padding: 8px 12px; border-radius: 6px; background: #ecfdf5; color: #047857; font-weight: bold; border: 1px solid #a7f3d0; cursor: default; user-select: none;">✅ 已完成</span>`
+                        : `<button id="task-toggle-btn" style="padding: 8px 12px; border: none; border-radius: 6px; background: #10a37f; color: #fff; cursor: pointer; font-weight: bold;"></button>`}
+                    <button id="task-verify-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">验证导出结果</button>
+                    <button id="task-manifest-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">下载选择清单</button>
                     <button id="task-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: #dc2626; cursor: pointer;">清除当前导出任务</button>
-                    <button id="task-close-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">关闭</button>
+                    <button id="task-close-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">返回聊天选择</button>
                 </div>
             `;
 
             const verifyResult = dialog.querySelector('#task-verify-result');
-            const toggleBtn = dialog.querySelector('#task-toggle-btn');
+            const toggleBtn = dialog.querySelector('#task-toggle-btn'); // 完成态渲染为不可点击的状态标记，此按钮不存在
+            if (toggleBtn) {
             const isActive = current.status === 'running';
-            toggleBtn.textContent = current.status === 'complete'
-                ? '✅ 已完成'
-                : isActive
-                    ? '⏸️ 暂停'
-                    : (prog.exported > 0 || partBuffered > 0 ? '▶️ 继续导出' : '▶️ 开始导出');
-            toggleBtn.disabled = current.status === 'complete';
+            toggleBtn.textContent = isActive
+                ? '⏸️ 暂停'
+                : (prog.exported > 0 || partBuffered > 0 ? '▶️ 继续导出' : '▶️ 开始导出');
 
             toggleBtn.onclick = () => {
                 const t = loadExportTask();
@@ -1848,6 +2258,7 @@
                     });
                 }
             };
+            }
 
             const batchSizeInput = dialog.querySelector('#task-batch-size'); // 完成态不渲染该输入框
             if (batchSizeInput) batchSizeInput.onchange = (e) => {
@@ -1857,22 +2268,91 @@
                 saveExportTask(t);
             };
 
+            // 合并实验功能区：独立状态展示 + 独立开关；合并失败绝不影响「分批导出成功」的显示
+            const mergeEl = dialog.querySelector('#task-merge-status');
+            if (mergeEl) {
+                mergeEl.innerHTML = '';
+                const ms = current.mergeStatus || 'not_requested';
+                const mergeLabels = {
+                    not_requested: '未请求合并',
+                    waiting: '等待合并…',
+                    merging: '正在合并分批 ZIP…',
+                    completed: '合并完成：总 ZIP 已下载',
+                    failed: '合并失败，可继续使用分批文件'
+                };
+                if (ms !== 'not_requested') {
+                    const line = document.createElement('div');
+                    line.style.cssText = `margin-bottom:6px;color:${ms === 'failed' ? '#dc2626' : ms === 'completed' ? '#10a37f' : '#1d4ed8'};`;
+                    line.textContent = `合并状态：${mergeLabels[ms] || ms}`;
+                    mergeEl.appendChild(line);
+                    if (ms === 'failed') {
+                        if (current.mergeError) {
+                            const err = document.createElement('div');
+                            err.style.cssText = 'margin-bottom:6px;font-size:12px;color:#666;';
+                            err.textContent = `原因：${current.mergeError}`;
+                            mergeEl.appendChild(err);
+                        }
+                        // 重试合并只读 IndexedDB 暂存，不重新请求/重新导出聊天
+                        const retry = document.createElement('button');
+                        retry.textContent = '重试合并';
+                        retry.style.cssText = 'margin-bottom:6px;padding:6px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:12px;';
+                        retry.onclick = () => mergeTaskZips(current.selection_id, () => {
+                            if (document.body.contains(overlay)) render();
+                        });
+                        mergeEl.appendChild(retry);
+                    }
+                }
+                // 独立开关（localStorage 持久化，默认关闭）
+                const toggleLabel = document.createElement('label');
+                toggleLabel.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;color:#666;cursor:pointer;';
+                const toggleBox = document.createElement('input');
+                toggleBox.type = 'checkbox';
+                toggleBox.checked = isMergeZipEnabled();
+                toggleBox.onchange = (e) => setMergeZipEnabled(e.target.checked);
+                toggleLabel.appendChild(toggleBox);
+                toggleLabel.appendChild(document.createTextNode('完成后尝试合并为一个 ZIP（实验功能，默认关闭）'));
+                mergeEl.appendChild(toggleLabel);
+                // 旧任务没有暂存分批文件：明确提示无法合并；有暂存则允许手动触发合并
+                if (isMergeZipEnabled() && isComplete && ms === 'not_requested') {
+                    const hint = document.createElement('div');
+                    hint.style.cssText = 'margin-top:4px;font-size:12px;color:#666;';
+                    hint.textContent = '正在检查分批文件暂存…';
+                    mergeEl.appendChild(hint);
+                    loadMergeBatchRecords(current.selection_id).then(recs => {
+                        if (!document.body.contains(overlay) || !hint.isConnected) return;
+                        if (recs.length === 0) {
+                            hint.textContent = '此任务创建时未保存分批文件，无法合并。';
+                            return;
+                        }
+                        hint.textContent = '';
+                        const btn = document.createElement('button');
+                        btn.textContent = '现在合并为一个 ZIP';
+                        btn.style.cssText = 'padding:6px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:12px;';
+                        btn.onclick = () => mergeTaskZips(current.selection_id, () => {
+                            if (document.body.contains(overlay)) render();
+                        });
+                        hint.appendChild(btn);
+                    });
+                }
+            }
+
             dialog.querySelector('#task-verify-btn').onclick = () => {
                 const t = loadExportTask();
                 if (!t) return;
                 const v = verifyExportTask(t);
+                if (v.complete) maybeRecordExportHistory(t); // 验证通过 = 真正完成（历史任务补录；函数内部去重）
                 verifyResult.innerHTML = '';
                 const summary = document.createElement('div');
                 summary.style.lineHeight = '1.8';
-                summary.innerHTML = `Selected: <strong>${v.selected}</strong>　Exported: <strong>${v.exported}</strong>　Pending: <strong>${v.pending}</strong>　Failed: <strong>${v.failed}</strong>　Duplicate: <strong>${v.duplicate}</strong>`;
+                summary.innerHTML = `已选择：<strong>${v.selected}</strong>　已导出：<strong>${v.exported}</strong>　待处理：<strong>${v.pending}</strong>　失败：<strong>${v.failed}</strong>　重复：<strong>${v.duplicate}</strong>`;
                 verifyResult.appendChild(summary);
                 const verdict = document.createElement('div');
                 if (v.complete) {
-                    verdict.textContent = '✅ Export complete';
+                    verdict.textContent = '✅ 导出完成，全部聊天均已导出且无重复';
                     verdict.style.color = '#10a37f';
                     verdict.style.fontWeight = 'bold';
                 } else {
-                    verdict.textContent = `未完成：${v.missing.length} 条仍在 Pending。点「继续导出」即可，无需重新选择。`;
+                    verdict.textContent = `未完成：${v.missing.length} 条仍在待处理。点「继续导出」即可，无需重新选择。`;
                     verdict.style.color = '#b45309';
                 }
                 verifyResult.appendChild(verdict);
@@ -1886,7 +2366,7 @@
                         const row = document.createElement('div');
                         row.style.fontSize = '11px';
                         row.style.color = '#666';
-                        row.textContent = `${c.id} ｜ ${c.title || 'Untitled Conversation'}${c.projectTitle ? ` ｜ 项目: ${c.projectTitle}` : ''}`;
+                        row.textContent = `${c.id} ｜ ${c.title || '未命名聊天'}${c.projectTitle ? ` ｜ 项目: ${c.projectTitle}` : ''}`;
                         list.appendChild(row);
                     });
                     verifyResult.appendChild(list);
@@ -1896,34 +2376,139 @@
             dialog.querySelector('#task-manifest-btn').onclick = () => {
                 const t = loadExportTask();
                 if (!t) return;
-                const manifest = {
-                    selection_id: t.selection_id,
-                    created_at: t.created_at,
-                    total: t.conversations.length,
-                    conversations: t.conversations.map(c => ({
-                        id: c.id,
-                        title: c.title,
-                        projectTitle: c.projectTitle,
-                        update_time: c.update_time
-                    }))
-                };
-                downloadFile(new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }), 'selection_manifest.json');
+                downloadFile(new Blob([JSON.stringify(buildTaskManifest(t), null, 2)], { type: 'application/json' }), 'selection_manifest.json');
             };
 
             dialog.querySelector('#task-clear-btn').onclick = () => {
                 if (!confirm('确定清除当前导出任务？已生成的 ZIP 不受影响，但进度记录将丢失。')) return;
+                const t = loadExportTask();
+                if (t) deleteMergeBatchRecords(t.selection_id); // 一并清理合并实验功能保存的分批 ZIP Blob
                 clearExportTask();
                 closeDialog();
             };
 
-            dialog.querySelector('#task-close-btn').onclick = () => closeDialog();
+            dialog.querySelector('#task-close-btn').onclick = () => requestClose();
+            const closeX = dialog.querySelector('#task-close-x');
+            if (closeX) closeX.onclick = () => requestClose();
         };
 
         render();
         overlay.appendChild(dialog);
         document.body.appendChild(overlay);
         // 关闭面板不影响任务进度（逐条持久化）；打开面板也绝不自动发网络请求
-        overlay.onclick = (e) => { if (e.target === overlay) closeDialog(); };
+        // 点击遮罩 = 返回聊天选择页（与关闭按钮同一逻辑）
+        overlay.onclick = (e) => { if (e.target === overlay) requestClose(); };
+    }
+
+    // --- 导出记录页：只读列表 + 下载选择清单 + 删除/清空 ---
+    // 不提供「重新下载 ZIP」：浏览器不保留旧 Blob，只能重新导出
+    function showExportHistoryDialog() {
+        const existing = document.getElementById('export-dialog-overlay');
+        if (existing) existing.remove();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'export-dialog-overlay';
+        Object.assign(overlay.style, {
+            position: 'fixed', top: '0', left: '0', width: '100%', height: '100%',
+            backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: '99998',
+            display: 'flex', alignItems: 'center', justifyContent: 'center'
+        });
+
+        const dialog = document.createElement('div');
+        dialog.id = 'export-dialog';
+        Object.assign(dialog.style, {
+            background: '#fff', padding: '24px', borderRadius: '12px',
+            boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '640px', maxWidth: '92vw',
+            maxHeight: '86vh', display: 'flex', flexDirection: 'column',
+            fontFamily: 'sans-serif', color: '#333', boxSizing: 'border-box'
+        });
+
+        const closeDialog = () => {
+            if (document.body.contains(overlay)) document.body.removeChild(overlay);
+        };
+        // 关闭记录页 = 返回聊天选择页（UI 状态快照由选择页自行恢复）
+        const requestClose = () => {
+            closeDialog();
+            showConversationPicker();
+        };
+
+        const render = () => {
+            const history = loadExportHistory();
+            dialog.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                    <h2 style="margin: 0; font-size: 18px;">导出记录（${history.length} 条）</h2>
+                    <button id="history-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: #666; padding: 4px 8px;">✕</button>
+                </div>
+                <div style="margin-bottom: 10px; color: #666; font-size: 12px;">只记录全部聊天都成功导出的任务；最多保留 ${EXPORT_HISTORY_MAX} 条。</div>
+                <div id="history-list" style="flex: 1; min-height: 0; overflow-y: auto; margin-bottom: 12px;"></div>
+                <div style="display: flex; justify-content: space-between; gap: 8px;">
+                    <button id="history-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: #dc2626; cursor: pointer;">清空全部记录</button>
+                    <button id="history-back-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">返回聊天选择</button>
+                </div>
+            `;
+
+            const listEl = dialog.querySelector('#history-list');
+            // 项目名/标题来自页面数据，进 innerHTML 前必须转义
+            const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            if (history.length === 0) {
+                const empty = document.createElement('div');
+                empty.style.cssText = 'color:#999;padding:12px 4px;font-size:13px;';
+                empty.textContent = '暂无导出记录。取消、失败或部分成功的任务不会记录。';
+                listEl.appendChild(empty);
+            }
+            history.forEach(rec => {
+                const card = document.createElement('div');
+                card.style.cssText = 'border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:13px;line-height:1.7;';
+                const partsText = Array.isArray(rec.parts) && rec.parts.length > 0
+                    ? rec.parts.map(p => `批次 ${p.part} · ${p.count} 条`).join('，')
+                    : '无批次信息';
+                const info = document.createElement('div');
+                info.innerHTML = `
+                    <div style="font-weight:bold;">${esc(rec.export_type || '聊天')}${rec.project_title ? `：${esc(rec.project_title)}` : ''}　<span style="color:#10a37f;">成功 ${rec.success_count}/${rec.selected_count} 条</span></div>
+                    <div style="color:#666;font-size:12px;">选择记录 ID：<code>${esc(rec.selection_id)}</code></div>
+                    <div style="color:#666;font-size:12px;">开始：${new Date(rec.started_at).toLocaleString()}　完成：${new Date(rec.completed_at).toLocaleString()}</div>
+                    <div style="color:#666;font-size:12px;">ZIP：${rec.zip_count} 个（${esc(partsText)}）${rec.merged_zip ? '　已生成合并 ZIP' : ''}${rec.include_attachments ? '　含附件' : ''}</div>
+                    <div style="color:#666;font-size:12px;">文件名：${esc(rec.final_filename || '未知')}</div>
+                `;
+                const actions = document.createElement('div');
+                actions.style.cssText = 'display:flex;gap:8px;margin-top:6px;';
+                const manifestBtn = document.createElement('button');
+                manifestBtn.textContent = '下载选择清单';
+                manifestBtn.style.cssText = 'padding:4px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:12px;';
+                manifestBtn.onclick = () => {
+                    if (!rec.manifest) { alert('该记录未保存清单数据，无法重新生成。'); return; }
+                    downloadFile(new Blob([JSON.stringify(rec.manifest, null, 2)], { type: 'application/json' }),
+                        `selection_manifest_${rec.selection_id}.json`);
+                };
+                const delBtn = document.createElement('button');
+                delBtn.textContent = '删除';
+                delBtn.style.cssText = 'padding:4px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;cursor:pointer;font-size:12px;';
+                delBtn.onclick = () => {
+                    if (!confirm('确定删除这条导出记录？仅删除记录，不影响已下载的文件。')) return;
+                    saveExportHistory(loadExportHistory().filter(r => r.selection_id !== rec.selection_id));
+                    render();
+                };
+                actions.appendChild(manifestBtn);
+                actions.appendChild(delBtn);
+                card.appendChild(info);
+                card.appendChild(actions);
+                listEl.appendChild(card);
+            });
+
+            dialog.querySelector('#history-clear-btn').onclick = () => {
+                if (loadExportHistory().length === 0) return;
+                if (!confirm('确定清空全部导出记录？此操作不可恢复（不影响已下载的文件）。')) return;
+                saveExportHistory([]);
+                render();
+            };
+            dialog.querySelector('#history-back-btn').onclick = () => requestClose();
+            dialog.querySelector('#history-close-x').onclick = () => requestClose();
+        };
+
+        render();
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+        overlay.onclick = (e) => { if (e.target === overlay) requestClose(); };
     }
 
     // --- Conversation Detail 导出队列：缓存优先 + 顺序请求 + 429 即停 ---
@@ -2493,6 +3078,10 @@
     // 筛选/搜索/排序/翻页/展开折叠/意外关闭均不丢失；正式导出走既有 startSelectiveExportProcess。
     // 列表加载为渐进式：每个来源成功后立即合并显示，单个来源失败可单独重试；
     // 代际 token 保证同一时间只有一个有效加载任务，旧任务结果不得落地。
+    // 选择页 UI 状态快照（仅当前页面会话内有效）：从任务页/导出记录页返回时恢复
+    // 搜索/筛选/排序/文件夹/页码等存在这里；已勾选聊天由选择草稿（localStorage）持久化
+    let pickerUiStateSnapshot = null;
+
     function showConversationPicker(options = {}) {
         const { includeAttachments = false } = options;
         const existing = document.getElementById('export-dialog-overlay');
@@ -2546,6 +3135,21 @@
             teams: detectTeamWorkspaces(), // 打开时已知团队（加载中即可展示团队节点）
             loader: null           // 当前 createUnifiedListLoader 实例
         };
+
+        // 恢复上次离开时的 UI 状态（任务页/导出记录页返回场景）；首次打开无快照则保持默认
+        const savedUi = pickerUiStateSnapshot;
+        if (savedUi) {
+            if (typeof savedUi.query === 'string') state.query = savedUi.query;
+            if (typeof savedUi.timeRange === 'string') state.timeRange = savedUi.timeRange;
+            if (typeof savedUi.startDate === 'string') state.startDate = savedUi.startDate;
+            if (typeof savedUi.endDate === 'string') state.endDate = savedUi.endDate;
+            if (savedUi.sortOrder === 'asc' || savedUi.sortOrder === 'desc') state.sortOrder = savedUi.sortOrder;
+            if (savedUi.folder && typeof savedUi.folder === 'object' && savedUi.folder.type) state.folder = { ...savedUi.folder };
+            if (typeof savedUi.expandedProjects === 'boolean') state.expandedProjects = savedUi.expandedProjects;
+            if (typeof savedUi.expandedTeams === 'boolean') state.expandedTeams = savedUi.expandedTeams;
+        }
+        // 页码恢复只生效一次：renderList 在加载完成后的首次渲染时应用（applyFilters 会把页码重置回 1）
+        let restorePage = (savedUi && Number.isInteger(savedUi.page) && savedUi.page > 1) ? savedUi.page : null;
 
         // 两个独立维度：location（chat/project，内容归属）与 workspace（personal/team，工作区）
         const itemLoc = (item) => (item.location?.type === 'project' ? 'project' : 'chat');
@@ -2612,6 +3216,18 @@
         };
         const closeDialog = () => {
             state.loadGeneration++; // 弹窗关闭：进行中的加载任务结果一律失效
+            // 快照当前 UI 状态：任务页/导出记录页关闭返回时恢复（已勾选聊天由草稿持久化，不在此列）
+            pickerUiStateSnapshot = {
+                query: state.query,
+                timeRange: state.timeRange,
+                startDate: state.startDate,
+                endDate: state.endDate,
+                sortOrder: state.sortOrder,
+                folder: state.folder ? { ...state.folder } : { type: 'all' },
+                page: state.page,
+                expandedProjects: state.expandedProjects,
+                expandedTeams: state.expandedTeams
+            };
             document.removeEventListener('keydown', onKeyDown, true);
             if (document.body.contains(overlay)) document.body.removeChild(overlay);
         };
@@ -2916,6 +3532,11 @@
             const prevBtn = dialog.querySelector('#page-prev-btn');
             const nextBtn = dialog.querySelector('#page-next-btn');
             updateSummary();
+            // 返回恢复：加载完成后的首次渲染应用快照页码（只生效一次；下方会按总页数收敛）
+            if (restorePage !== null && !state.loading) {
+                state.page = restorePage;
+                restorePage = null;
+            }
 
             listEl.innerHTML = '';
             const totalPages = Math.max(1, Math.ceil(state.filtered.length / state.pageSize));
@@ -3180,6 +3801,7 @@
                     </select>
                     <button id="clear-filters-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">清除筛选</button>
                     <button id="resume-export-btn" style="display: none; padding: 4px 10px; border: 1px solid #f59e0b; border-radius: 6px; background: #fffbeb; color: #92400e; cursor: pointer; font-weight: bold; font-size: 12px;">当前导出任务</button>
+                    <button id="history-btn" style="padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px;">📚 导出记录</button>
                     <button id="refresh-list-btn" style="padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px;">🔄 刷新列表</button>
                 </div>
                 <div id="custom-date-row" style="display: none; margin-bottom: 8px; align-items: center; gap: 8px;">
@@ -3214,6 +3836,13 @@
                         <span>
                             <strong style="display: block; font-size: 13px;">同时下载上传和生成的附件</strong>
                             <span style="display: block; margin-top: 2px; color: #666; font-size: 12px;">默认关闭；开启后导出时间和 ZIP 体积可能明显增加。</span>
+                        </span>
+                    </label>
+                    <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; margin-bottom: 8px;">
+                        <input id="merge-zip-picker" type="checkbox" ${isMergeZipEnabled() ? 'checked' : ''} style="margin-top: 2px;">
+                        <span>
+                            <strong style="display: block; font-size: 13px;">完成后尝试合并为一个 ZIP（实验功能）</strong>
+                            <span style="display: block; margin-top: 2px; color: #666; font-size: 12px;">默认关闭；开启后各批次 ZIP 会暂存在浏览器本地，全部完成后合并下载一个总 ZIP。</span>
                         </span>
                     </label>
                     <div style="display: flex; align-items: center; gap: 8px; font-size: 13px;">
@@ -3404,11 +4033,19 @@
                 state.includeAttachments = e.target.checked;
                 saveDraft();
             };
+            dialog.querySelector('#merge-zip-picker').onchange = (e) => {
+                setMergeZipEnabled(e.target.checked);
+            };
             dialog.querySelector('#batch-size-input').onchange = (e) => {
                 state.batchSize = Math.max(1, Number(e.target.value) || 50);
                 saveDraft();
             };
             dialog.querySelector('#refresh-list-btn').onclick = () => { startLoad(); };
+            // 导出记录入口：保留当前 UI 状态快照后打开记录页，返回时恢复
+            dialog.querySelector('#history-btn').onclick = () => {
+                closeDialog();
+                showExportHistoryDialog();
+            };
             dialog.querySelector('#failed-sources-btn').onclick = () => {
                 const panel = dialog.querySelector('#failed-sources');
                 if (panel.style.display === 'none') {
@@ -3436,7 +4073,9 @@
                 if (state.selected.size === 0) return;
                 const selectedList = state.list.filter(item => state.selected.has(item.id));
                 const batchSize = Math.max(1, Number(state.batchSize) || 50);
-                const started = await startSelectiveExportProcess('unified', null, selectedList, state.includeAttachments, batchSize);
+                // 命名元数据：项目「全部 vs 已选」需要 picker 里的项目总数（state.list 统计）
+                const naming = computeSelectionNaming(selectedList, state.list);
+                const started = await startSelectiveExportProcess('unified', null, selectedList, state.includeAttachments, batchSize, naming);
                 if (started === false) return; // 用户在覆盖确认中取消：保留草稿与弹窗
                 clearDraft(); // 选择已转为正式导出任务（由现有逻辑创建），草稿不再需要
                 closeDialog();
@@ -3470,8 +4109,24 @@
             state.batchSize = Math.max(1, Number(draft.batchSize) || 50);
             const attachInput = dialog.querySelector('#include-attachments-picker');
             if (attachInput) attachInput.checked = state.includeAttachments;
-            const batchInput = dialog.querySelector('#batch-size-input');
+                    const batchInput = dialog.querySelector('#batch-size-input');
             if (batchInput) batchInput.value = String(state.batchSize);
+        }
+
+        // 快照恢复：state 已在初始化时回填，这里同步筛选控件的 DOM 显示值
+        if (savedUi) {
+            const searchEl = dialog.querySelector('#conv-search');
+            if (searchEl) searchEl.value = state.query;
+            const timeEl = dialog.querySelector('#filter-time');
+            if (timeEl) timeEl.value = state.timeRange;
+            const sortEl = dialog.querySelector('#filter-sort');
+            if (sortEl) sortEl.value = state.sortOrder;
+            const startEl = dialog.querySelector('#filter-start-date');
+            if (startEl) startEl.value = state.startDate;
+            const endEl = dialog.querySelector('#filter-end-date');
+            if (endEl) endEl.value = state.endDate;
+            const customRow = dialog.querySelector('#custom-date-row');
+            if (customRow) customRow.style.display = state.timeRange === 'custom' ? 'flex' : 'none';
         }
 
         // 打开即用缓存：完整缓存零网络；部分缓存先显示、再后台继续缺失项目；无缓存才完整加载
