@@ -686,20 +686,179 @@
         URL.revokeObjectURL(a.href);
     }
 
-    // --- 品牌配色：CSS 变量只注入一次，inline style 通过 var(--cv-*) 引用 ---
+    // --- 品牌配色：暗色 Obsidian 风格；CSS 变量只注入一次，inline style 通过 var(--cv-*) 引用 ---
     function ensureChatVaultStyles() {
         if (document.getElementById('chatvault-exporter-style')) return;
         const style = document.createElement('style');
         style.id = 'chatvault-exporter-style';
         style.textContent = `:root{
---cv-primary:#6D5CE7; --cv-primary-hover:#5B4BD6; --cv-primary-active:#4C3BCF;
---cv-primary-soft:#F4F1FF; --cv-primary-border:#DDD7FF; --cv-selected:#ECE8FF;
---cv-text:#2F2F35; --cv-text-muted:#6B6B75;
---cv-success:#10A37F; --cv-warning:#D97706; --cv-danger:#DC2626;
+--cv-bg:#0D0D10; --cv-panel:#15151A; --cv-surface:#1D1D24; --cv-surface-hover:#272431;
+--cv-border:#37333F; --cv-border-strong:#51485F;
+--cv-text:#F5F5F7; --cv-text-secondary:#C5C3CC; --cv-text-muted:#97939F;
+--cv-primary:#7C3AED; --cv-primary-hover:#8B5CF6; --cv-primary-active:#6D28D9;
+--cv-primary-soft:rgba(124,58,237,0.18); --cv-primary-border:rgba(139,92,246,0.65);
+--cv-selected:#241D33;
+--cv-success:#22C55E; --cv-warning:#F59E0B; --cv-danger:#EF4444;
+--cv-success-soft:rgba(34,197,94,0.15); --cv-warning-soft:rgba(245,158,11,0.15);
+--cv-danger-soft:rgba(239,68,68,0.12); --cv-danger-border:rgba(239,68,68,0.5);
 }
+#export-dialog{color-scheme:dark;}
 #export-dialog input[type="checkbox"]{accent-color:var(--cv-primary);}
+#export-dialog input[type="text"],#export-dialog input[type="number"],#export-dialog input[type="date"]{background:var(--cv-surface);color:var(--cv-text);border:1px solid var(--cv-border);}
+#export-dialog input[type="text"]:focus-visible,#export-dialog input[type="number"]:focus-visible,#export-dialog input[type="date"]:focus-visible{outline:none;border-color:var(--cv-primary);box-shadow:0 0 0 3px rgba(124,58,237,0.15);}
+#export-dialog input:-webkit-autofill{-webkit-text-fill-color:var(--cv-text);box-shadow:0 0 0 1000px var(--cv-surface) inset;caret-color:var(--cv-text);}
+#export-dialog code{font-family:ui-monospace,Consolas,monospace;color:var(--cv-text-muted);background:var(--cv-surface);padding:1px 4px;border-radius:4px;}
+.cv-btn{padding:8px 12px;border-radius:6px;border:1px solid var(--cv-border);background:var(--cv-surface);color:var(--cv-text);cursor:pointer;font-size:13px;transition:background .15s,border-color .15s,color .15s;}
+.cv-btn:hover:not(:disabled){background:var(--cv-surface-hover);border-color:var(--cv-border-strong);}
+.cv-btn:disabled{background:var(--cv-surface);color:var(--cv-text-muted);border-color:var(--cv-border);cursor:not-allowed;}
+.cv-btn-sm{padding:4px 10px;font-size:12px;}
+.cv-btn-primary{border:none;background:var(--cv-primary);color:#fff;font-weight:bold;}
+.cv-btn-primary:hover:not(:disabled){background:var(--cv-primary-hover);}
+.cv-btn-primary:active:not(:disabled){background:var(--cv-primary-active);}
+.cv-btn-primary:disabled{background:var(--cv-surface);color:var(--cv-text-muted);border:1px solid var(--cv-border);font-weight:normal;}
+.cv-btn-outline{background:var(--cv-surface);border-color:var(--cv-primary-border);color:var(--cv-primary-hover);}
+.cv-btn-outline:hover:not(:disabled){background:var(--cv-primary-soft);border-color:var(--cv-primary-hover);}
+.cv-btn-danger{border-color:var(--cv-danger-border);color:var(--cv-danger);background:var(--cv-surface);}
+.cv-btn-danger:hover:not(:disabled){background:var(--cv-danger-soft);border-color:var(--cv-danger);}
+.cv-close-x{border:none;background:none;font-size:18px;cursor:pointer;color:var(--cv-text-muted);padding:4px 8px;border-radius:6px;}
+.cv-close-x:hover{background:var(--cv-surface-hover);color:var(--cv-text);}
+.cv-fab:not(:disabled):hover{background:var(--cv-primary-hover) !important;}
+.cv-select{position:relative;display:inline-block;}
+.cv-select-btn{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--cv-border);background:var(--cv-surface);color:var(--cv-text);cursor:pointer;font-size:13px;}
+.cv-select-btn:hover{border-color:var(--cv-border-strong);}
+.cv-select-btn:focus-visible{outline:none;border-color:var(--cv-primary);}
+.cv-select.open .cv-select-btn{border-color:var(--cv-primary-border);box-shadow:0 4px 16px rgba(124,58,237,0.25);}
+.cv-select-label{flex:1;text-align:left;white-space:nowrap;}
+.cv-select-arrow{color:var(--cv-text-muted);font-size:11px;transition:transform .15s;}
+.cv-select.open .cv-select-arrow{transform:rotate(180deg);}
+.cv-select-menu{position:absolute;top:calc(100% + 6px);left:0;min-width:100%;z-index:100000;background:var(--cv-panel);border:1px solid var(--cv-primary-border);border-radius:10px;box-shadow:0 4px 16px rgba(124,58,237,0.25);max-height:264px;overflow-y:auto;display:none;padding:4px;box-sizing:border-box;}
+.cv-select.open .cv-select-menu{display:block;}
+.cv-select-item{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:6px;cursor:pointer;font-size:13px;color:var(--cv-text-secondary);box-sizing:border-box;white-space:nowrap;}
+.cv-select-item:hover,.cv-select-item.cv-hover{background:var(--cv-primary-soft);color:var(--cv-text);}
+.cv-select-item.cv-selected{color:var(--cv-primary-hover);background:var(--cv-primary-soft);}
+.cv-select-check{width:16px;flex:none;visibility:hidden;}
+.cv-select-item.cv-selected .cv-select-check{visibility:visible;}
+#clear-selection-btn:hover{color:var(--cv-text);}
+#select-filtered-btn:hover,#unselect-filtered-btn:hover{color:var(--cv-primary-hover);}
 `;
         (document.head || document.documentElement).appendChild(style);
+    }
+
+    // --- 自定义下拉：替代原生 <select>（时间筛选/排序），值仍写回原有筛选状态字段 ---
+    // 返回对象带 .value getter/setter 与可赋值的 .onchange({target})，兼容原 select 的接线方式
+    function createCvSelect({ options, value }) {
+        const root = document.createElement('div');
+        root.className = 'cv-select';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cv-select-btn';
+        btn.setAttribute('aria-haspopup', 'listbox');
+        const label = document.createElement('span');
+        label.className = 'cv-select-label';
+        const arrow = document.createElement('span');
+        arrow.className = 'cv-select-arrow';
+        arrow.textContent = '▾';
+        btn.appendChild(label);
+        btn.appendChild(arrow);
+        const menu = document.createElement('div');
+        menu.className = 'cv-select-menu';
+        menu.setAttribute('role', 'listbox');
+        root.appendChild(btn);
+        root.appendChild(menu);
+
+        let current = value;
+        let isOpen = false;
+        let highlight = -1;
+
+        const labelOf = (v) => {
+            const found = options.find(o => o.value === v);
+            return found ? found.label : String(v);
+        };
+        const renderMenu = () => {
+            menu.innerHTML = '';
+            options.forEach((o, i) => {
+                const item = document.createElement('div');
+                item.className = 'cv-select-item'
+                    + (o.value === current ? ' cv-selected' : '')
+                    + (i === highlight ? ' cv-hover' : '');
+                item.setAttribute('role', 'option');
+                const check = document.createElement('span');
+                check.className = 'cv-select-check';
+                check.textContent = '✓';
+                item.appendChild(check);
+                item.appendChild(document.createTextNode(o.label));
+                item.addEventListener('mousedown', (e) => {
+                    e.preventDefault(); // 保持按钮焦点，避免 blur 干扰键盘导航
+                    choose(o.value);
+                });
+                menu.appendChild(item);
+            });
+        };
+        const openMenu = () => {
+            if (isOpen) return;
+            isOpen = true;
+            highlight = Math.max(0, options.findIndex(o => o.value === current));
+            root.classList.add('open');
+            renderMenu();
+        };
+        const closeMenu = () => {
+            if (!isOpen) return;
+            isOpen = false;
+            highlight = -1;
+            root.classList.remove('open');
+        };
+        const setValue = (v) => { current = v; label.textContent = labelOf(v); };
+        const choose = (v) => {
+            closeMenu();
+            btn.focus();
+            if (v === current) return;
+            setValue(v);
+            if (typeof api.onchange === 'function') api.onchange({ target: api });
+        };
+        btn.addEventListener('click', () => { isOpen ? closeMenu() : openMenu(); });
+        btn.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!isOpen) { openMenu(); return; }
+                const step = e.key === 'ArrowDown' ? 1 : -1;
+                highlight = (highlight + step + options.length) % options.length;
+                renderMenu();
+                menu.children[highlight]?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (isOpen && highlight >= 0) choose(options[highlight].value);
+                else openMenu();
+            }
+        });
+        // 弹层打开时 Esc 只关闭弹层（document capture 先于选择页的全局 Esc 关闭，需拦截）
+        const onDocKeyDown = (e) => {
+            if (!root.isConnected) { cleanup(); return; }
+            if (isOpen && e.key === 'Escape') {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                closeMenu();
+                btn.focus();
+            }
+        };
+        const onDocMouseDown = (e) => {
+            if (!root.isConnected) { cleanup(); return; }
+            if (isOpen && !root.contains(e.target)) closeMenu();
+        };
+        const cleanup = () => {
+            document.removeEventListener('keydown', onDocKeyDown, true);
+            document.removeEventListener('mousedown', onDocMouseDown, true);
+        };
+        document.addEventListener('keydown', onDocKeyDown, true);
+        document.addEventListener('mousedown', onDocMouseDown, true);
+
+        const api = {
+            el: root,
+            onchange: null,
+            set value(v) { setValue(v); },
+            get value() { return current; }
+        };
+        setValue(value);
+        return api;
     }
 
     // --- 导出流程核心逻辑 ---
@@ -709,6 +868,7 @@
         if (!btn) {
             btn = document.createElement('button');
             btn.id = 'gpt-rescue-btn';
+            btn.className = 'cv-fab';
             Object.assign(btn.style, {
                 position: 'fixed', bottom: '24px', right: '24px', zIndex: '99997',
                 padding: '10px 14px', borderRadius: '8px', border: 'none', cursor: 'pointer',
@@ -2147,14 +2307,15 @@
         overlay.id = 'export-dialog-overlay';
         Object.assign(overlay.style, {
             position: 'fixed', top: '0', left: '0', width: '100%', height: '100%',
-            backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: '99998',
+            backgroundColor: 'rgba(0, 0, 0, 0.6)', zIndex: '99998',
             display: 'flex', alignItems: 'center', justifyContent: 'center'
         });
 
         const dialog = document.createElement('div');
         dialog.id = 'export-dialog';
         Object.assign(dialog.style, {
-            background: '#fff', padding: '24px', borderRadius: '12px',
+            background: 'var(--cv-panel)', padding: '24px', borderRadius: '12px',
+            border: '1px solid var(--cv-border)',
             boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '520px',
             fontFamily: 'sans-serif', color: 'var(--cv-text)', boxSizing: 'border-box'
         });
@@ -2198,11 +2359,11 @@
             const zipCount = Math.max(0, current.nextPart - 1); // nextPart 在每次 flush 后 +1
             const statusLabel = statusLabels[current.status] || current.status;
             const statusColor = isComplete ? 'var(--cv-success)'
-                : current.status === 'running' ? 'var(--cv-warning)' : 'var(--cv-text)';
+                : current.status === 'running' ? 'var(--cv-primary-hover)' : 'var(--cv-text)';
             dialog.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                     <h2 style="margin: 0; font-size: 18px;">ChatVault Exporter · 分批导出任务</h2>
-                    <button id="task-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: var(--cv-text-muted); padding: 4px 8px;">✕</button>
+                    <button id="task-close-x" class="cv-close-x" title="返回聊天选择">✕</button>
                 </div>
                 <div style="margin-bottom: 10px; color: var(--cv-text-muted); font-size: 12px;">选择记录 ID：<code>${current.selection_id}</code></div>
                 <div id="task-counts" style="margin-bottom: 6px; font-size: 14px; line-height: 1.8;">
@@ -2234,19 +2395,19 @@
                     <div style="margin-bottom: 12px; font-size: 13px; display: flex; align-items: center; gap: 8px;">
                         每个 ZIP 最多：
                         <input id="task-batch-size" type="number" min="1" value="${current.batchSize}"
-                            style="width: 72px; padding: 6px; border-radius: 6px; border: 1px solid #ccc;">
+                            style="width: 72px; padding: 6px; border-radius: 6px;">
                     </div>
                 `}
                 <div id="task-status-line" style="margin-bottom: 10px; font-size: 12px; color: var(--cv-text-muted); min-height: 16px;"></div>
                 <div id="task-verify-result" style="margin-bottom: 10px; font-size: 12px; color: var(--cv-text);"></div>
                 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
                     ${isComplete
-                        ? `<span id="task-toggle-badge" style="display: inline-block; padding: 8px 12px; border-radius: 6px; background: #ecfdf5; color: #047857; font-weight: bold; border: 1px solid #a7f3d0; cursor: default; user-select: none;">✅ 已完成</span>`
-                        : `<button id="task-toggle-btn" style="padding: 8px 12px; border: none; border-radius: 6px; background: var(--cv-primary); color: #fff; cursor: pointer; font-weight: bold;"></button>`}
-                    <button id="task-verify-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">验证导出结果</button>
-                    <button id="task-manifest-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">下载选择清单</button>
-                    <button id="task-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: var(--cv-danger); cursor: pointer;">清除当前导出任务</button>
-                    <button id="task-close-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">返回聊天选择</button>
+                        ? `<span id="task-toggle-badge" style="display: inline-block; padding: 8px 12px; border-radius: 6px; background: var(--cv-success-soft); color: var(--cv-success); font-weight: bold; border: 1px solid rgba(34,197,94,0.4); cursor: default; user-select: none;">✅ 已完成</span>`
+                        : `<button id="task-toggle-btn" class="cv-btn cv-btn-primary"></button>`}
+                    <button id="task-verify-btn" class="cv-btn">验证导出结果</button>
+                    <button id="task-manifest-btn" class="cv-btn">下载选择清单</button>
+                    <button id="task-close-btn" class="cv-btn cv-btn-outline">返回聊天选择</button>
+                    <button id="task-clear-btn" class="cv-btn cv-btn-danger" style="margin-left: auto;">清除当前导出任务</button>
                 </div>
                 <div style="margin-top: 12px; text-align: center; font-size: 11px; color: var(--cv-text-muted);">ChatVault Exporter 是独立的第三方工具，与 OpenAI 或 Obsidian 官方无关。</div>
             `;
@@ -2256,8 +2417,8 @@
             if (toggleBtn) {
             const isActive = current.status === 'running';
             toggleBtn.textContent = isActive
-                ? '⏸️ 暂停'
-                : (prog.exported > 0 || partBuffered > 0 ? '▶️ 继续导出' : '▶️ 开始导出');
+                ? '暂停'
+                : (prog.exported > 0 || partBuffered > 0 ? '继续导出' : '开始导出');
 
             toggleBtn.onclick = () => {
                 const t = loadExportTask();
@@ -2313,7 +2474,8 @@
                         // 重试合并只读 IndexedDB 暂存，不重新请求/重新导出聊天
                         const retry = document.createElement('button');
                         retry.textContent = '重试合并';
-                        retry.style.cssText = 'margin-bottom:6px;padding:6px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:12px;';
+                        retry.className = 'cv-btn cv-btn-sm';
+                        retry.style.cssText = 'margin-bottom:6px;';
                         retry.onclick = () => mergeTaskZips(current.selection_id, () => {
                             if (document.body.contains(overlay)) render();
                         });
@@ -2345,7 +2507,7 @@
                         hint.textContent = '';
                         const btn = document.createElement('button');
                         btn.textContent = '现在合并为一个 ZIP';
-                        btn.style.cssText = 'padding:6px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:12px;';
+                        btn.className = 'cv-btn cv-btn-sm';
                         btn.onclick = () => mergeTaskZips(current.selection_id, () => {
                             if (document.body.contains(overlay)) render();
                         });
@@ -2378,7 +2540,8 @@
                     const list = document.createElement('div');
                     Object.assign(list.style, {
                         maxHeight: '160px', overflow: 'auto', marginTop: '6px',
-                        border: '1px solid #e5e7eb', borderRadius: '6px', padding: '6px 8px'
+                        border: '1px solid var(--cv-border)', borderRadius: '6px', padding: '6px 8px',
+                        background: 'var(--cv-surface)'
                     });
                     v.missing.forEach(c => {
                         const row = document.createElement('div');
@@ -2428,14 +2591,15 @@
         overlay.id = 'export-dialog-overlay';
         Object.assign(overlay.style, {
             position: 'fixed', top: '0', left: '0', width: '100%', height: '100%',
-            backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: '99998',
+            backgroundColor: 'rgba(0, 0, 0, 0.6)', zIndex: '99998',
             display: 'flex', alignItems: 'center', justifyContent: 'center'
         });
 
         const dialog = document.createElement('div');
         dialog.id = 'export-dialog';
         Object.assign(dialog.style, {
-            background: '#fff', padding: '24px', borderRadius: '12px',
+            background: 'var(--cv-panel)', padding: '24px', borderRadius: '12px',
+            border: '1px solid var(--cv-border)',
             boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '640px', maxWidth: '92vw',
             maxHeight: '86vh', display: 'flex', flexDirection: 'column',
             fontFamily: 'sans-serif', color: 'var(--cv-text)', boxSizing: 'border-box'
@@ -2455,13 +2619,13 @@
             dialog.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                     <h2 style="margin: 0; font-size: 18px;">ChatVault Exporter · 导出记录（${history.length} 条）</h2>
-                    <button id="history-close-x" title="返回聊天选择" style="border: none; background: none; font-size: 18px; cursor: pointer; color: var(--cv-text-muted); padding: 4px 8px;">✕</button>
+                    <button id="history-close-x" class="cv-close-x" title="返回聊天选择">✕</button>
                 </div>
                 <div style="margin-bottom: 10px; color: var(--cv-text-muted); font-size: 12px;">只记录全部聊天都成功导出的任务；最多保留 ${EXPORT_HISTORY_MAX} 条。</div>
                 <div id="history-list" style="flex: 1; min-height: 0; overflow-y: auto; margin-bottom: 12px;"></div>
                 <div style="display: flex; justify-content: space-between; gap: 8px;">
-                    <button id="history-clear-btn" style="padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fff; color: var(--cv-danger); cursor: pointer;">清空全部记录</button>
-                    <button id="history-back-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">返回聊天选择</button>
+                    <button id="history-clear-btn" class="cv-btn cv-btn-danger">清空全部记录</button>
+                    <button id="history-back-btn" class="cv-btn cv-btn-outline">返回聊天选择</button>
                 </div>
             `;
 
@@ -2476,7 +2640,7 @@
             }
             history.forEach(rec => {
                 const card = document.createElement('div');
-                card.style.cssText = 'border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:13px;line-height:1.7;';
+                card.style.cssText = 'border:1px solid var(--cv-border);border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:13px;line-height:1.7;background:var(--cv-surface);';
                 const partsText = Array.isArray(rec.parts) && rec.parts.length > 0
                     ? rec.parts.map(p => `批次 ${p.part} · ${p.count} 条`).join('，')
                     : '无批次信息';
@@ -2492,7 +2656,7 @@
                 actions.style.cssText = 'display:flex;gap:8px;margin-top:6px;';
                 const manifestBtn = document.createElement('button');
                 manifestBtn.textContent = '下载选择清单';
-                manifestBtn.style.cssText = 'padding:4px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:12px;';
+                manifestBtn.className = 'cv-btn cv-btn-sm';
                 manifestBtn.onclick = () => {
                     if (!rec.manifest) { alert('该记录未保存清单数据，无法重新生成。'); return; }
                     downloadFile(new Blob([JSON.stringify(rec.manifest, null, 2)], { type: 'application/json' }),
@@ -2500,7 +2664,7 @@
                 };
                 const delBtn = document.createElement('button');
                 delBtn.textContent = '删除';
-                delBtn.style.cssText = 'padding:4px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:var(--cv-danger);cursor:pointer;font-size:12px;';
+                delBtn.className = 'cv-btn cv-btn-danger cv-btn-sm';
                 delBtn.onclick = () => {
                     if (!confirm('确定删除这条导出记录？仅删除记录，不影响已下载的文件。')) return;
                     saveExportHistory(loadExportHistory().filter(r => r.selection_id !== rec.selection_id));
@@ -3111,14 +3275,15 @@
         overlay.id = 'export-dialog-overlay';
         Object.assign(overlay.style, {
             position: 'fixed', top: '0', left: '0', width: '100%', height: '100%',
-            backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: '99998',
+            backgroundColor: 'rgba(0, 0, 0, 0.6)', zIndex: '99998',
             display: 'flex', alignItems: 'center', justifyContent: 'center'
         });
 
         const dialog = document.createElement('div');
         dialog.id = 'export-dialog';
         Object.assign(dialog.style, {
-            background: '#fff', padding: '20px 24px', borderRadius: '12px',
+            background: 'var(--cv-panel)', padding: '20px 24px', borderRadius: '12px',
+            border: '1px solid var(--cv-border)',
             boxShadow: '0 5px 15px rgba(0,0,0,.3)',
             width: 'min(1120px, 92vw)', maxWidth: '92vw', height: '90vh',
             display: 'flex', flexDirection: 'column',
@@ -3257,15 +3422,16 @@
             box.id = 'cgx-confirm-exit';
             Object.assign(box.style, {
                 position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-                background: '#fff', padding: '20px', borderRadius: '10px', width: '320px',
+                background: 'var(--cv-panel)', padding: '20px', borderRadius: '10px', width: '320px',
+                border: '1px solid var(--cv-border)',
                 boxShadow: '0 8px 30px rgba(0,0,0,.35)', zIndex: '99999'
             });
             box.innerHTML = `
                 <div style="font-size: 15px; font-weight: bold; margin-bottom: 6px;">退出聊天选择？</div>
                 <div style="font-size: 13px; color: var(--cv-text-muted); margin-bottom: 14px;">已选择的聊天将保留，下次打开可继续。</div>
                 <div style="display: flex; justify-content: flex-end; gap: 8px;">
-                    <button id="cgx-confirm-stay" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">继续选择</button>
-                    <button id="cgx-confirm-leave" style="padding: 8px 12px; border: none; border-radius: 6px; background: var(--cv-primary); color: #fff; cursor: pointer;">退出</button>
+                    <button id="cgx-confirm-stay" class="cv-btn">继续选择</button>
+                    <button id="cgx-confirm-leave" class="cv-btn cv-btn-primary">退出</button>
                 </div>
             `;
             overlay.appendChild(box);
@@ -3283,7 +3449,7 @@
             span.textContent = text;
             const undo = document.createElement('button');
             undo.textContent = '撤销';
-            undo.style.cssText = 'border:none;background:none;color:var(--cv-primary);cursor:pointer;font-size:12px;padding:0 0 0 8px;text-decoration:underline;';
+            undo.style.cssText = 'border:none;background:none;color:var(--cv-primary-hover);cursor:pointer;font-size:12px;padding:0 0 0 8px;text-decoration:underline;';
             undo.onclick = () => {
                 const op = state.lastBulkOp;
                 if (!op) return;
@@ -3503,7 +3669,7 @@
                 const retry = document.createElement('button');
                 retry.type = 'button';
                 retry.dataset.retryKey = key;
-                retry.style.cssText = 'padding:4px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;flex:none;';
+                retry.style.cssText = 'padding:4px 10px;border:1px solid var(--cv-border);border-radius:6px;background:var(--cv-surface);color:var(--cv-text);cursor:pointer;flex:none;';
                 retry.textContent = '重试';
                 row.appendChild(text);
                 row.appendChild(retry);
@@ -3577,7 +3743,7 @@
                     const retry = document.createElement('button');
                     retry.type = 'button';
                     retry.dataset.retryKey = key;
-                    retry.style.cssText = 'padding:6px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;';
+                    retry.style.cssText = 'padding:6px 12px;border:1px solid var(--cv-border);border-radius:6px;background:var(--cv-surface);color:var(--cv-text);cursor:pointer;';
                     retry.textContent = `重试${s.label}`;
                     card.appendChild(title);
                     card.appendChild(detail);
@@ -3797,59 +3963,54 @@
                 });
         };
 
+        // 自定义下拉实例（renderBase 内创建）：快照恢复需直接读写组件值
+        let timeFilterSelect = null;
+        let sortFilterSelect = null;
+
         const renderBase = () => {
             dialog.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                     <h2 style="margin: 0; font-size: 18px;">ChatVault Exporter · 选择要导出的聊天</h2>
-                    <button id="picker-close-x" title="关闭" style="border: none; background: none; font-size: 18px; cursor: pointer; color: var(--cv-text-muted); padding: 4px 8px;">✕</button>
+                    <button id="picker-close-x" class="cv-close-x" title="关闭">✕</button>
                 </div>
                 <div style="margin-bottom: 8px; font-size: 12px; color: var(--cv-text-muted);">面向 ChatGPT 项目与聊天的可选择、可恢复批量归档工具</div>
                 <div style="display: flex; gap: 8px; margin-bottom: 8px; align-items: center;">
-                    <input id="conv-search" type="text" placeholder="搜索聊天标题"
-                        style="flex: 1; min-width: 0; padding: 8px; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box;">
-                    <select id="filter-time" style="padding: 8px 28px 8px 8px; border-radius: 6px; border: 1px solid #ccc;">
-                        <option value="all">全部时间</option>
-                        <option value="7d">最近 7 天</option>
-                        <option value="30d">最近 30 天</option>
-                        <option value="90d">最近 90 天</option>
-                        <option value="custom">自定义范围</option>
-                    </select>
-                    <select id="filter-sort" style="padding: 8px 28px 8px 8px; border-radius: 6px; border: 1px solid #ccc;">
-                        <option value="desc">最新优先</option>
-                        <option value="asc">最早优先</option>
-                    </select>
-                    <button id="clear-filters-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">清除筛选</button>
-                    <button id="resume-export-btn" style="display: none; padding: 4px 10px; border: 1px solid #f59e0b; border-radius: 6px; background: #fffbeb; color: var(--cv-warning); cursor: pointer; font-weight: bold; font-size: 12px;">当前导出任务</button>
-                    <button id="history-btn" style="padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px;">📚 导出记录</button>
-                    <button id="refresh-list-btn" style="padding: 4px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px;">🔄 刷新列表</button>
+                    <input id="conv-search" type="text" placeholder="搜索聊天标题" autocomplete="off" autocapitalize="off" spellcheck="false" name="chatvault-conversation-filter"
+                        style="flex: 1; min-width: 0; padding: 8px; border-radius: 6px; box-sizing: border-box;">
+                    <span id="filter-time-slot"></span>
+                    <span id="filter-sort-slot"></span>
+                    <button id="clear-filters-btn" class="cv-btn">清除筛选</button>
+                    <button id="resume-export-btn" class="cv-btn cv-btn-outline cv-btn-sm" style="display: none; font-weight: bold;">当前导出任务</button>
+                    <button id="history-btn" class="cv-btn cv-btn-sm">导出记录</button>
+                    <button id="refresh-list-btn" class="cv-btn cv-btn-sm">刷新列表</button>
                 </div>
                 <div id="custom-date-row" style="display: none; margin-bottom: 8px; align-items: center; gap: 8px;">
-                    <input id="filter-start-date" type="date" style="padding: 8px; border-radius: 6px; border: 1px solid #ccc;">
+                    <input id="filter-start-date" type="date" style="padding: 8px; border-radius: 6px;">
                     <span style="color: var(--cv-text-muted); font-size: 12px;">至</span>
-                    <input id="filter-end-date" type="date" style="padding: 8px; border-radius: 6px; border: 1px solid #ccc;">
+                    <input id="filter-end-date" type="date" style="padding: 8px; border-radius: 6px;">
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                     <div id="conv-status" style="font-size: 12px; color: var(--cv-text-muted);">正在加载列表...</div>
                     <div style="display: flex; gap: 12px; align-items: center;">
                         <button id="failed-sources-btn" style="display: none; border: none; background: none; color: var(--cv-danger); cursor: pointer; font-size: 12px; padding: 0;"></button>
-                        <button id="select-filtered-btn" style="border: none; background: none; color: var(--cv-primary); cursor: pointer; font-size: 12px; padding: 0;">选择当前结果</button>
-                        <button id="unselect-filtered-btn" style="border: none; background: none; color: var(--cv-primary); cursor: pointer; font-size: 12px; padding: 0;">取消当前结果</button>
+                        <button id="select-filtered-btn" style="border: none; background: none; color: var(--cv-primary-hover); cursor: pointer; font-size: 12px; padding: 0;">选择当前结果</button>
+                        <button id="unselect-filtered-btn" style="border: none; background: none; color: var(--cv-primary-hover); cursor: pointer; font-size: 12px; padding: 0;">取消当前结果</button>
                     </div>
                 </div>
-                <div id="failed-sources" style="display: none; margin-bottom: 8px; padding: 8px 10px; border: 1px solid #fca5a5; border-radius: 8px; background: #fef2f2; font-size: 12px;"></div>
+                <div id="failed-sources" style="display: none; margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--cv-danger-border); border-radius: 8px; background: var(--cv-danger-soft); color: var(--cv-text-secondary); font-size: 12px;"></div>
                 <div style="display: flex; flex: 1; min-height: 0; gap: 12px;">
-                    <div id="folder-tree" style="width: 240px; flex: none; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 4px; background: #fff;"></div>
+                    <div id="folder-tree" style="width: 240px; flex: none; overflow-y: auto; border: 1px solid var(--cv-border); border-radius: 8px; padding: 6px 4px; background: var(--cv-surface);"></div>
                     <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
-                        <div id="conv-list" style="flex: 1; min-height: 0; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px; background: #fff;"></div>
+                        <div id="conv-list" style="flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--cv-border); border-radius: 8px; padding: 8px; background: var(--cv-surface);"></div>
                         <div style="display: flex; justify-content: center; align-items: center; gap: 12px; padding-top: 8px;">
-                            <button id="page-prev-btn" style="padding: 4px 12px; border: 1px solid var(--cv-primary-border); border-radius: 6px; background: #fff; color: var(--cv-primary); cursor: pointer;">上一页</button>
+                            <button id="page-prev-btn" class="cv-btn cv-btn-sm">上一页</button>
                             <span id="page-info" style="font-size: 12px; color: var(--cv-text-muted);">第 1 / 1 页</span>
-                            <button id="page-next-btn" style="padding: 4px 12px; border: 1px solid var(--cv-primary-border); border-radius: 6px; background: #fff; color: var(--cv-primary); cursor: pointer;">下一页</button>
+                            <button id="page-next-btn" class="cv-btn cv-btn-sm">下一页</button>
                         </div>
                     </div>
                 </div>
                 <div id="bulk-toast" style="display: none; align-items: center; margin-top: 8px; font-size: 12px; color: var(--cv-text);"></div>
-                <div id="settings-panel" style="display: none; margin-top: 8px; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb;">
+                <div id="settings-panel" style="display: none; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--cv-border); border-radius: 8px; background: var(--cv-surface);">
                     <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; margin-bottom: 8px;">
                         <input id="include-attachments-picker" type="checkbox" ${state.includeAttachments ? 'checked' : ''} style="margin-top: 2px;">
                         <span>
@@ -3866,18 +4027,18 @@
                     </label>
                     <div style="display: flex; align-items: center; gap: 8px; font-size: 13px;">
                         <span style="color: var(--cv-text-muted);">每个 ZIP 最多：</span>
-                        <input id="batch-size-input" type="number" min="1" value="${state.batchSize}" style="width: 64px; padding: 6px; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box;">
+                        <input id="batch-size-input" type="number" min="1" value="${state.batchSize}" style="width: 64px; padding: 6px; border-radius: 6px; box-sizing: border-box;">
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; margin-top: 12px;">
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <button id="settings-btn" style="padding: 8px 12px; border: 1px solid var(--cv-primary-border); border-radius: 6px; background: #fff; color: var(--cv-primary); cursor: pointer;">导出设置</button>
+                        <button id="settings-btn" class="cv-btn cv-btn-outline">导出设置</button>
                         <button id="clear-selection-btn" style="border: none; background: none; color: var(--cv-text-muted); cursor: pointer; font-size: 13px; padding: 8px 4px;">清空选择</button>
                     </div>
                     <div id="footer-selected" style="flex: 1; text-align: center; font-size: 13px; color: var(--cv-text);">已选择 0 条</div>
                     <div style="display: flex; gap: 32px; align-items: center;">
-                        <button id="cancel-btn" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer;">取消</button>
-                        <button id="export-selected-btn" style="padding: 8px 16px; border: none; border-radius: 6px; background: var(--cv-primary); color: #fff; cursor: pointer; font-weight: bold;" disabled>导出已选择的 0 条</button>
+                        <button id="cancel-btn" class="cv-btn">取消</button>
+                        <button id="export-selected-btn" class="cv-btn cv-btn-primary" style="padding: 8px 16px;" disabled>导出已选择的 0 条</button>
                     </div>
                 </div>
                 <div style="margin-top: 8px; text-align: center; font-size: 11px; color: var(--cv-text-muted);">ChatVault Exporter 是独立的第三方工具，与 OpenAI 或 Obsidian 官方无关。</div>
@@ -3888,25 +4049,25 @@
                 const style = document.createElement('style');
                 style.id = 'cgx-picker-style';
                 style.textContent = `
-                    #conv-list .cgx-row{display:flex;gap:8px;padding:8px;border:1px solid #e5e7eb;border-radius:6px;margin-bottom:8px;cursor:pointer;align-items:flex-start;}
-                    #conv-list .cgx-row:hover{background:var(--cv-primary-soft);}
+                    #conv-list .cgx-row{display:flex;gap:8px;padding:8px;border:1px solid var(--cv-border);border-radius:6px;margin-bottom:8px;cursor:pointer;align-items:flex-start;background:var(--cv-surface);color:var(--cv-text);}
+                    #conv-list .cgx-row:hover{background:var(--cv-surface-hover);}
                     #conv-list .cgx-content{flex:1;min-width:0;}
-                    #conv-list .cgx-title{font-weight:bold;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+                    #conv-list .cgx-title{font-weight:bold;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--cv-text);}
                     #conv-list .cgx-meta{font-size:12px;color:var(--cv-text-muted);}
                     #conv-list .cgx-tags{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;}
-                    #conv-list .cgx-tag-personal{background:#f3f4f6;color:var(--cv-text);padding:2px 6px;border-radius:999px;font-size:11px;}
-                    #conv-list .cgx-tag-project{background:var(--cv-primary-soft);color:var(--cv-primary);padding:2px 6px;border-radius:999px;font-size:11px;}
-                    #conv-list .cgx-tag-team{background:#ecfdf5;color:#047857;padding:2px 6px;border-radius:999px;font-size:11px;}
-                    #conv-list .cgx-tag-archived{background:#fef3c7;color:var(--cv-warning);padding:2px 6px;border-radius:999px;font-size:11px;}
-                    #conv-list .cgx-error-card{border:1px solid #fca5a5;border-radius:8px;background:#fef2f2;padding:10px 12px;margin-bottom:8px;}
-                    #folder-tree .cgx-folder{display:flex;align-items:center;gap:6px;padding:6px 6px;border-radius:6px;cursor:pointer;font-size:13px;}
-                    #folder-tree .cgx-folder:hover{background:var(--cv-primary-soft);}
-                    #folder-tree .cgx-folder-active{background:var(--cv-selected);font-weight:bold;}
+                    #conv-list .cgx-tag-personal{background:var(--cv-surface-hover);color:var(--cv-text-secondary);padding:2px 6px;border-radius:999px;font-size:11px;}
+                    #conv-list .cgx-tag-project{background:var(--cv-primary-soft);color:var(--cv-primary-hover);padding:2px 6px;border-radius:999px;font-size:11px;}
+                    #conv-list .cgx-tag-team{background:var(--cv-success-soft);color:var(--cv-success);padding:2px 6px;border-radius:999px;font-size:11px;}
+                    #conv-list .cgx-tag-archived{background:var(--cv-warning-soft);color:var(--cv-warning);padding:2px 6px;border-radius:999px;font-size:11px;}
+                    #conv-list .cgx-error-card{border:1px solid var(--cv-danger-border);border-radius:8px;background:var(--cv-danger-soft);color:var(--cv-text);padding:10px 12px;margin-bottom:8px;}
+                    #folder-tree .cgx-folder{display:flex;align-items:center;gap:6px;padding:6px 6px;border-radius:6px;cursor:pointer;font-size:13px;color:var(--cv-text-secondary);border:1px solid transparent;}
+                    #folder-tree .cgx-folder:hover{background:var(--cv-surface-hover);}
+                    #folder-tree .cgx-folder-active{background:var(--cv-selected);border-color:var(--cv-primary-border);color:var(--cv-text);font-weight:bold;}
                     #folder-tree .cgx-folder-cb{flex:none;margin:0;}
                     #folder-tree .cgx-folder-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
                     #folder-tree .cgx-folder-count{color:var(--cv-text-muted);font-size:12px;flex:none;}
                     #folder-tree .cgx-folder-arrow{cursor:pointer;color:var(--cv-text-muted);width:14px;flex:none;user-select:none;text-align:center;}
-                    #folder-tree .cgx-folder-retry{border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;font-size:11px;padding:1px 6px;color:var(--cv-danger);flex:none;}
+                    #folder-tree .cgx-folder-retry{border:1px solid var(--cv-danger-border);border-radius:4px;background:var(--cv-surface);cursor:pointer;font-size:11px;padding:1px 6px;color:var(--cv-danger);flex:none;}
                 `;
                 dialog.appendChild(style);
             }
@@ -3963,8 +4124,30 @@
             });
 
             const searchInput = dialog.querySelector('#conv-search');
-            const timeSelect = dialog.querySelector('#filter-time');
-            const sortSelect = dialog.querySelector('#filter-sort');
+            // 自定义下拉替代原生 <select>；选项与取值不变，onchange 接线方式保持原样
+            timeFilterSelect = createCvSelect({
+                options: [
+                    { value: 'all', label: '全部时间' },
+                    { value: '7d', label: '最近 7 天' },
+                    { value: '30d', label: '最近 30 天' },
+                    { value: '90d', label: '最近 90 天' },
+                    { value: 'custom', label: '自定义范围' }
+                ],
+                value: state.timeRange
+            });
+            timeFilterSelect.el.id = 'filter-time';
+            dialog.querySelector('#filter-time-slot').replaceWith(timeFilterSelect.el);
+            sortFilterSelect = createCvSelect({
+                options: [
+                    { value: 'desc', label: '最新优先' },
+                    { value: 'asc', label: '最早优先' }
+                ],
+                value: state.sortOrder
+            });
+            sortFilterSelect.el.id = 'filter-sort';
+            dialog.querySelector('#filter-sort-slot').replaceWith(sortFilterSelect.el);
+            const timeSelect = timeFilterSelect;
+            const sortSelect = sortFilterSelect;
             const customDateRow = dialog.querySelector('#custom-date-row');
             const startDateInput = dialog.querySelector('#filter-start-date');
             const endDateInput = dialog.querySelector('#filter-end-date');
@@ -3974,9 +4157,16 @@
             if (existingTask && resumeBtn) {
                 const prog = getTaskProgress(existingTask);
                 resumeBtn.style.display = '';
-                resumeBtn.textContent = prog.pending.length > 0
-                    ? `📋 当前导出任务 (剩余 ${prog.pending.length})`
-                    : '📋 当前导出任务 (已完成)';
+                resumeBtn.textContent = '当前导出任务 ';
+                const resumeStatus = document.createElement('span');
+                if (prog.pending.length > 0) {
+                    resumeStatus.style.color = 'var(--cv-warning)';
+                    resumeStatus.textContent = `(剩余 ${prog.pending.length})`;
+                } else {
+                    resumeStatus.style.color = 'var(--cv-success)';
+                    resumeStatus.textContent = '● 已完成';
+                }
+                resumeBtn.appendChild(resumeStatus);
                 resumeBtn.title = `Selection ${existingTask.selection_id}：已导出 ${prog.exported}/${prog.selected}`;
                 resumeBtn.onclick = () => {
                     closeDialog();
@@ -4138,10 +4328,8 @@
         if (savedUi) {
             const searchEl = dialog.querySelector('#conv-search');
             if (searchEl) searchEl.value = state.query;
-            const timeEl = dialog.querySelector('#filter-time');
-            if (timeEl) timeEl.value = state.timeRange;
-            const sortEl = dialog.querySelector('#filter-sort');
-            if (sortEl) sortEl.value = state.sortOrder;
+            if (timeFilterSelect) timeFilterSelect.value = state.timeRange;
+            if (sortFilterSelect) sortFilterSelect.value = state.sortOrder;
             const startEl = dialog.querySelector('#filter-start-date');
             if (startEl) startEl.value = state.startDate;
             const endEl = dialog.querySelector('#filter-end-date');
